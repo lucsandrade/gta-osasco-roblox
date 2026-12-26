@@ -93,7 +93,7 @@ end
 -- === TOP-LEFT: FROSTED GLASS MISSION CARD ===
 local missionCard = Instance.new("Frame")
 missionCard.Size = UDim2.new(0, 304, 0, 92)
-missionCard.Position = UDim2.new(0, 18, 0, 68)
+missionCard.Position = UDim2.new(0.5, -152, 0, 14)
 missionCard.BackgroundColor3 = Color3.fromRGB(11, 16, 26)
 missionCard.BackgroundTransparency = 0.14
 missionCard.BorderSizePixel = 0
@@ -392,7 +392,7 @@ addCorner(stFill, 4)
 
 -- Location Plate (Real OSM Street Name + Bairro!)
 local streetPlate = Instance.new("Frame")
-streetPlate.Size = UDim2.new(0, 250, 0, 28)
+streetPlate.Size = UDim2.new(0, 316, 0, 28)
 streetPlate.Position = UDim2.new(0, 18, 1, -40)
 streetPlate.BackgroundColor3 = Color3.fromRGB(11, 16, 26)
 streetPlate.BackgroundTransparency = 0.14
@@ -666,7 +666,7 @@ local function showToast(title, body, kind)
 	if kind == "warn" then col = Color3.fromRGB(245, 158, 11)
 	elseif kind == "info" then col = Color3.fromRGB(56, 189, 248) end
 	toastStroke.Color = col
-	TweenService:Create(toast, TweenInfo.new(0.26, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Position = UDim2.new(0.5, -168, 0, 22)}):Play()
+	TweenService:Create(toast, TweenInfo.new(0.26, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Position = UDim2.new(0.5, -168, 0, 114)}):Play()
 	task.delay(3.5, function()
 		if toastToken == myTok then
 			TweenService:Create(toast, TweenInfo.new(0.26, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {Position = UDim2.new(0.5, -168, 0, -86)}):Play()

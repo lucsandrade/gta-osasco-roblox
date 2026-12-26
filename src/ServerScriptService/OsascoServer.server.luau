@@ -275,7 +275,7 @@ local function spawnDrivableVehicle(tplName, x, z, yawRad, ownerPlayer)
 		hl.Size = Vector3.new(0.8, 0.45, 0.25)
 		hl.Material = Enum.Material.Neon
 		hl.Color = Color3.fromRGB(255, 248, 210)
-		hl.Transparency = 0.25
+		hl.Transparency = 1
 		hl.CanCollide = false; hl.Massless = true
 		hl.CFrame = spawnCF * CFrame.new(side * lightX, 0.2, headZ)
 		hl.Parent = car
@@ -296,7 +296,7 @@ local function spawnDrivableVehicle(tplName, x, z, yawRad, ownerPlayer)
 		tl.Material = Enum.Material.Neon
 		tl.Color = Color3.fromRGB(160, 20, 20)
 		tl.CanCollide = false; tl.Massless = true
-		tl.Transparency = 0.35; tl.CFrame = spawnCF * CFrame.new(side * lightX, 0.85, tailZ - 0.15)
+		tl.Transparency = 1; tl.CFrame = spawnCF * CFrame.new(side * lightX, 0.85, tailZ - 0.15)
 		tl.Parent = car
 		local wt = Instance.new("WeldConstraint"); wt.Part0 = chassis; wt.Part1 = tl; wt.Parent = tl
 		table.insert(brakeLamps, tl)
