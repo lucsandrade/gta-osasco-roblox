@@ -628,7 +628,7 @@ end)
 
 -- 42 Dynamic GTA-Style AI Traffic Cars on the Full 470-Node Real OSM Road Graph
 local AI_TRAFFIC_COUNT = 42
-local AI_LANE_OFFSET = 4.6
+local AI_LANE_OFFSET = 2.6
 local AI_Y = 0.26
 local AI_RECYCLE_MAX_DIST = 1650
 local AI_RECYCLE_MIN_SPAWN = 420
@@ -668,15 +668,46 @@ end
 
 local graphNodes = OsascoData.GraphNodes or {}
 local graphAdj = OsascoData.GraphAdj or {}
+local function isInLargoPlaza(x, z)
+	return (x * x + z * z) < (46 * 46)
+end
+
+local aiBlockList = {}
+if OsascoWorld:FindFirstChild("Buildings") then table.insert(aiBlockList, OsascoWorld.Buildings) end
+if OsascoWorld:FindFirstChild("Landmarks") then table.insert(aiBlockList, OsascoWorld.Landmarks) end
+if OsascoWorld:FindFirstChild("Props") then table.insert(aiBlockList, OsascoWorld.Props) end
+local aiStaticBlockParams = OverlapParams.new()
+aiStaticBlockParams.FilterType = Enum.RaycastFilterType.Include
+aiStaticBlockParams.FilterDescendantsInstances = aiBlockList
+
+local function isEdgeBlocked(pA, pB, laneOff)
+	local dx, dz = pB[1] - pA[1], pB[2] - pA[2]
+	local len = math.sqrt(dx * dx + dz * dz)
+	if len < 2 then return false end
+	local nx, nz = dx / len, dz / len
+	local ox, oz = (-nz) * laneOff, nx * laneOff
+	local mid = Vector3.new((pA[1] + pB[1]) * 0.5 + ox, 4.2, (pA[2] + pB[2]) * 0.5 + oz)
+	local tgt = Vector3.new(pB[1] + ox, 4.2, pB[2] + oz)
+	local cf = CFrame.lookAt(mid, tgt)
+	local hits = workspace:GetPartBoundsInBox(cf, Vector3.new(9.5, 7.0, math.max(2, len - 4)), aiStaticBlockParams)
+	for _, h in ipairs(hits) do
+		if h.CanCollide then
+			return true
+		end
+	end
+	return false
+end
+
 local validNodeSet = {}
 for idx, gn in ipairs(graphNodes) do
-	if gn and not isInCalcadao(gn[1], gn[2]) then
+	if gn and not isInCalcadao(gn[1], gn[2]) and not isInLargoPlaza(gn[1], gn[2]) then
 		validNodeSet[idx] = true
 	end
 end
 
 local validAdj = {}
 local validDriveNodes = {}
+local blockedEdgeCount = 0
 for idx in pairs(validNodeSet) do
 	local nbrs = {}
 	local rawNbrs = graphAdj[idx]
@@ -686,8 +717,12 @@ for idx in pairs(validNodeSet) do
 				local pA = graphNodes[idx]
 				local pB = graphNodes[nb]
 				local mx, mz = (pA[1] + pB[1]) * 0.5, (pA[2] + pB[2]) * 0.5
-				if not isInCalcadao(mx, mz) then
-					table.insert(nbrs, nb)
+				if not isInCalcadao(mx, mz) and not isInLargoPlaza(mx, mz) then
+					if isEdgeBlocked(pA, pB, AI_LANE_OFFSET) then
+						blockedEdgeCount += 1
+					else
+						table.insert(nbrs, nb)
+					end
 				end
 			end
 		end
@@ -697,6 +732,7 @@ for idx in pairs(validNodeSet) do
 		table.insert(validDriveNodes, idx)
 	end
 end
+print(string.format("[GTA Osasco RP] AI Graph filtered: %d valid nodes, %d blocked edges removed", #validDriveNodes, blockedEdgeCount))
 
 -- Sort validDriveNodes by distance from Centro/Bela Vista/Autonomistas axis (0, 1200)
 -- so initial cars densely populate visible downtown avenues first!
@@ -806,12 +842,27 @@ if useGraphTraffic then
 					d:Destroy()
 				end
 			end
+			local _, bsz = c:GetBoundingBox()
+			local hb = Instance.new("Part")
+			hb.Name = "TrafficHitbox"
+			hb.Size = Vector3.new(
+				math.clamp(bsz.X * 0.86, 4.8, 10.2),
+				math.clamp(bsz.Y * 0.82, 3.6, 11.0),
+				math.clamp(bsz.Z * 0.90, 11.5, 31.5)
+			)
+			hb.Transparency = 1
+			hb.Anchored = true
+			hb.CanCollide = true
+			hb.CustomPhysicalProperties = PhysicalProperties.new(10, 0.0, 0.0, 100, 100)
+			hb.CFrame = c:GetPivot() * CFrame.new(0, hb.Size.Y * 0.5 + 0.35, 0)
+			hb.Parent = c
 			c:PivotTo(CFrame.new(sx, AI_Y, sz) * CFrame.Angles(0, yaw, 0))
 			c.Parent = TrafficFolder
 
 			local baseSpd = (tplName == "Onibus_Osasco") and 20 or (24 + (i % 5) * 2.5)
 			table.insert(aiCars, {
 				model = c,
+				hitbox = hb,
 				useGraph = true,
 				prevNode = currNode,
 				currNode = currNode,
@@ -822,6 +873,9 @@ if useGraphTraffic then
 				baseSpeed = baseSpd,
 				speed = baseSpd * 0.75,
 				laneOffset = AI_LANE_OFFSET,
+				stuckTime = 0,
+				rayTick = i % 3,
+				rayBlocked = false,
 			})
 		end
 	end
@@ -1323,6 +1377,7 @@ RunService.Heartbeat:Connect(function(dt)
 		end
 	end
 
+	local aiFrameIdx = (math.floor(tick() * 60)) % 3
 	for _, c in ipairs(aiCars) do
 		local tx, tz
 		if c.useGraph then
@@ -1387,16 +1442,21 @@ RunService.Heartbeat:Connect(function(dt)
 				end
 			end
 
-			-- Yield to player vehicles ahead
+			local yieldedToSignalOrPlayer = (targetSpd == 0)
+			-- Yield to player vehicles ahead (plus hard close-range stop so AI hitbox never shoves player car!)
 			if targetSpd > 0 then
 				for _, pv in ipairs(activeVehicles) do
 					local ch = pv.chassis
 					if ch and ch.Parent then
 						local px, pz = ch.Position.X - c.x, ch.Position.Z - c.z
 						local pd = math.sqrt(px * px + pz * pz)
-						if pd < 38 and pd > 0.5 then
+						if pd > 0.5 then
 							local dot = (px / pd) * nx + (pz / pd) * nz
-							if dot > 0.72 then targetSpd = 0; break end
+							if (pd < 38 and dot > 0.68) or (pd < 19 and dot > 0.25) then
+								targetSpd = 0
+								yieldedToSignalOrPlayer = true
+								break
+							end
 						end
 					end
 				end
@@ -1407,11 +1467,45 @@ RunService.Heartbeat:Connect(function(dt)
 				for _, pPos in ipairs(plrPositions) do
 					local px, pz = pPos.X - c.x, pPos.Z - c.z
 					local pd = math.sqrt(px * px + pz * pz)
-					if pd < 38 and pd > 0.5 then
+					if pd > 0.5 then
 						local dot = (px / pd) * nx + (pz / pd) * nz
-						if dot > 0.72 then targetSpd = 0; break end
+						if (pd < 38 and dot > 0.68) or (pd < 19 and dot > 0.25) then
+							targetSpd = 0
+							yieldedToSignalOrPlayer = true
+							break
+						end
 					end
 				end
+			end
+
+			-- Staggered dual-bumper live solid-obstacle raycast (20Hz per car)
+			if c.rayTick == aiFrameIdx then
+				local rx, rz = -nz, nx
+				local halfLen = (c.hitbox and c.hitbox.Size.Z * 0.48) or 6
+				local rcP = RaycastParams.new()
+				rcP.FilterType = Enum.RaycastFilterType.Exclude
+				rcP.RespectCanCollide = true
+				rcP.FilterDescendantsInstances = {TrafficFolder, NPCFolder, c.model}
+				local fwdVec = Vector3.new(nx * 22, 0, nz * 22)
+				local origL = Vector3.new(c.x + nx * halfLen - rx * 2.0, 2.6, c.z + nz * halfLen - rz * 2.0)
+				local origR = Vector3.new(c.x + nx * halfLen + rx * 2.0, 2.6, c.z + nz * halfLen + rz * 2.0)
+				local hitL = workspace:Raycast(origL, fwdVec, rcP)
+				local hitR = workspace:Raycast(origR, fwdVec, rcP)
+				c.rayBlocked = (hitL ~= nil or hitR ~= nil)
+			end
+			if c.rayBlocked and targetSpd > 0 then
+				targetSpd = 0
+				c.stuckTime = (c.stuckTime or 0) + dt
+				if c.stuckTime > 3.5 and c.useGraph then
+					local oldCurr = c.currNode
+					c.currNode = c.nextNode
+					c.prevNode = oldCurr
+					c.nextNode = pickNextNode(c.currNode, oldCurr)
+					c.stuckTime = 0
+					c.rayBlocked = false
+				end
+			elseif not yieldedToSignalOrPlayer then
+				c.stuckTime = 0
 			end
 
 			c.speed += (targetSpd - c.speed) * math.min(1, dt * 4.5)
