@@ -599,32 +599,231 @@ task.spawn(function()
 	end
 end)
 
--- 12 Live AI Traffic Cars on Real OSM Loops (obeying red traffic signals!)
-local trafficPool = {"VW_Gol","Fiat_Palio","Sedan_Taxi","Fiat_Strada","Sedan_Urbano","Onibus_Osasco","Viatura_GCM"}
-local aiCars = {}
-for i = 1, 12 do
-	local tplName = trafficPool[((i - 1) % #trafficPool) + 1]
-	local tpl = VehTemplates:FindFirstChild(tplName)
-	if tpl then
-		local loop = OsascoData.TrafficLoops[((i - 1) % #OsascoData.TrafficLoops) + 1]
-		local startIdx = ((i - 1) % #loop) + 1
-		local pA = loop[startIdx]
-		local pB = loop[(startIdx % #loop) + 1]
-		local c = tpl:Clone()
-		c.Name = "Traffic_" .. i
-		for _, d in ipairs(c:GetDescendants()) do
-			if d:IsA("BasePart") then d.Anchored = true; d.CanCollide = false
-			elseif d:IsA("Script") or d:IsA("LocalScript") then d:Destroy() end
+-- 42 Dynamic GTA-Style AI Traffic Cars on the Full 470-Node Real OSM Road Graph
+local AI_TRAFFIC_COUNT = 42
+local AI_LANE_OFFSET = 4.6
+local AI_Y = 0.26
+local AI_RECYCLE_MAX_DIST = 1650
+local AI_RECYCLE_MIN_SPAWN = 420
+local AI_RECYCLE_MAX_SPAWN = 1050
+local AI_RECYCLE_ANY_PLR_MIN = 300
+local AI_RECYCLE_CAR_GAP = 65
+
+for _, old in ipairs(TrafficFolder:GetChildren()) do
+	old:Destroy()
+end
+
+-- Build pedestrian-zone exclusion list (Calçadão slabs) so AI cars never enter Calçadão
+local calcadaoZones = {}
+local roadsFolder = OsascoWorld:FindFirstChild("Roads")
+if roadsFolder then
+	for _, d in ipairs(roadsFolder:GetDescendants()) do
+		if d:IsA("BasePart") and d.Name == "Calcadao" then
+			table.insert(calcadaoZones, {
+				cf = d.CFrame,
+				hx = d.Size.X * 0.5 + 40,
+				hz = d.Size.Z * 0.5 + 40,
+			})
 		end
-		local yaw = math.atan2(-(pB[1] - pA[1]), -(pB[2] - pA[2]))
-		c:PivotTo(CFrame.new(pA[1], 0.35, pA[2]) * CFrame.Angles(0, yaw, 0))
-		c.Parent = TrafficFolder
-		table.insert(aiCars, {
-			model = c, loop = loop, idx = (startIdx % #loop) + 1, dir = 1,
-			x = pA[1], z = pA[2], yaw = yaw,
-			baseSpeed = (tplName == "Onibus_Osasco") and 26 or 38 + (i % 4) * 4,
-			speed = 32,
-		})
+	end
+end
+
+local function isInCalcadao(x, z)
+	local p = Vector3.new(x, 0, z)
+	for _, zc in ipairs(calcadaoZones) do
+		local lp = zc.cf:PointToObjectSpace(p)
+		if math.abs(lp.X) <= zc.hx and math.abs(lp.Z) <= zc.hz then
+			return true
+		end
+	end
+	return false
+end
+
+local graphNodes = OsascoData.GraphNodes or {}
+local graphAdj = OsascoData.GraphAdj or {}
+local validNodeSet = {}
+for idx, gn in ipairs(graphNodes) do
+	if gn and not isInCalcadao(gn[1], gn[2]) then
+		validNodeSet[idx] = true
+	end
+end
+
+local validAdj = {}
+local validDriveNodes = {}
+for idx in pairs(validNodeSet) do
+	local nbrs = {}
+	local rawNbrs = graphAdj[idx]
+	if rawNbrs then
+		for _, nb in ipairs(rawNbrs) do
+			if validNodeSet[nb] then
+				local pA = graphNodes[idx]
+				local pB = graphNodes[nb]
+				local mx, mz = (pA[1] + pB[1]) * 0.5, (pA[2] + pB[2]) * 0.5
+				if not isInCalcadao(mx, mz) then
+					table.insert(nbrs, nb)
+				end
+			end
+		end
+	end
+	if #nbrs > 0 then
+		validAdj[idx] = nbrs
+		table.insert(validDriveNodes, idx)
+	end
+end
+
+-- Sort validDriveNodes by distance from Centro/Bela Vista/Autonomistas axis (0, 1200)
+-- so initial cars densely populate visible downtown avenues first!
+local sortedSpawnNodes = {}
+for _, n in ipairs(validDriveNodes) do
+	table.insert(sortedSpawnNodes, n)
+end
+table.sort(sortedSpawnNodes, function(a, b)
+	local pA, pB = graphNodes[a], graphNodes[b]
+	local dA = pA[1] * pA[1] + (pA[2] - 1200) * (pA[2] - 1200)
+	local dB = pB[1] * pB[1] + (pB[2] - 1200) * (pB[2] - 1200)
+	return dA < dB
+end)
+
+local function pickNextNode(prevNode, currNode)
+	local nbrs = validAdj[currNode]
+	if not nbrs or #nbrs == 0 then return prevNode end
+	if #nbrs == 1 then return nbrs[1] end
+	local choices = {}
+	for _, nb in ipairs(nbrs) do
+		if nb ~= prevNode then
+			table.insert(choices, nb)
+		end
+	end
+	if #choices == 0 then return nbrs[1] end
+	if #choices == 1 then return choices[1] end
+	local pPrev = graphNodes[prevNode]
+	local pCurr = graphNodes[currNode]
+	if not pPrev or not pCurr then
+		return choices[math.random(1, #choices)]
+	end
+	local fx, fz = pCurr[1] - pPrev[1], pCurr[2] - pPrev[2]
+	local fl = math.sqrt(fx * fx + fz * fz)
+	if fl < 0.001 then
+		return choices[math.random(1, #choices)]
+	end
+	fx, fz = fx / fl, fz / fl
+	local totalW = 0
+	local weights = {}
+	for i, nb in ipairs(choices) do
+		local pN = graphNodes[nb]
+		local ex, ez = pN[1] - pCurr[1], pN[2] - pCurr[2]
+		local el = math.sqrt(ex * ex + ez * ez)
+		local dot = (el > 0.001) and ((ex / el) * fx + (ez / el) * fz) or 0
+		local w = (dot > 0.2) and 4 or 1
+		weights[i] = w
+		totalW += w
+	end
+	local r = math.random() * totalW
+	local acc = 0
+	for i, nb in ipairs(choices) do
+		acc += weights[i]
+		if r <= acc then return nb end
+	end
+	return choices[#choices]
+end
+
+local function edgeTargetPos(fromIdx, toIdx, laneOff)
+	local pA = graphNodes[fromIdx]
+	local pB = graphNodes[toIdx]
+	if not pA or not pB then return 0, 0, 0, -1 end
+	local dx, dz = pB[1] - pA[1], pB[2] - pA[2]
+	local dl = math.sqrt(dx * dx + dz * dz)
+	if dl < 0.001 then return pB[1], pB[2], 0, -1 end
+	local nx, nz = dx / dl, dz / dl
+	-- Brazilian right-hand lane: forward (nx, nz) x up (0, 1, 0) = (-nz, nx)
+	return pB[1] + (-nz) * laneOff, pB[2] + nx * laneOff, nx, nz
+end
+
+local trafficPool = {
+	"VW_Gol","VW_Gol","Fiat_Palio","Fiat_Palio","Sedan_Taxi","Sedan_Taxi",
+	"Fiat_Strada","Fiat_Strada","Sedan_Urbano","Sedan_Urbano","Onibus_Osasco","Viatura_GCM"
+}
+local aiCars = {}
+local aiRecycleTimer = 0
+local useGraphTraffic = #sortedSpawnNodes >= 4
+
+if useGraphTraffic then
+	local poolCount = #sortedSpawnNodes
+	-- Focus initial 42 cars across the best-covered inner/central 160 nodes (evenly spaced)
+	local span = math.min(poolCount, 160)
+	local stepIdx = math.max(1, math.floor(span / AI_TRAFFIC_COUNT))
+	for i = 1, AI_TRAFFIC_COUNT do
+		local tplName = trafficPool[((i - 1) % #trafficPool) + 1]
+		local tpl = VehTemplates:FindFirstChild(tplName)
+		if tpl then
+			local nIdx = (((i - 1) * stepIdx) % span) + 1
+			local currNode = sortedSpawnNodes[nIdx]
+			local nbrs = validAdj[currNode]
+			local nextNode = nbrs[((i - 1) % #nbrs) + 1]
+			local pA, pB = graphNodes[currNode], graphNodes[nextNode]
+			local dx, dz = pB[1] - pA[1], pB[2] - pA[2]
+			local dl = math.sqrt(dx * dx + dz * dz)
+			local nx, nz = (dl > 0.001) and (dx / dl) or 0, (dl > 0.001) and (dz / dl) or -1
+			local tLerp = 0.25 + ((i * 37) % 45) / 100
+			local sx = pA[1] + dx * tLerp + (-nz) * AI_LANE_OFFSET
+			local sz = pA[2] + dz * tLerp + nx * AI_LANE_OFFSET
+			local yaw = math.atan2(-nx, -nz)
+
+			local c = tpl:Clone()
+			c.Name = "Traffic_" .. i
+			for _, d in ipairs(c:GetDescendants()) do
+				if d:IsA("BasePart") then
+					d.Anchored = true
+					d.CanCollide = false
+				elseif d:IsA("Script") or d:IsA("LocalScript") then
+					d:Destroy()
+				end
+			end
+			c:PivotTo(CFrame.new(sx, AI_Y, sz) * CFrame.Angles(0, yaw, 0))
+			c.Parent = TrafficFolder
+
+			local baseSpd = (tplName == "Onibus_Osasco") and 24 or (34 + (i % 5) * 4)
+			table.insert(aiCars, {
+				model = c,
+				useGraph = true,
+				prevNode = currNode,
+				currNode = currNode,
+				nextNode = nextNode,
+				x = sx,
+				z = sz,
+				yaw = yaw,
+				baseSpeed = baseSpd,
+				speed = baseSpd * 0.75,
+				laneOffset = AI_LANE_OFFSET,
+			})
+		end
+	end
+else
+	-- Fallback to TrafficLoops only if graph is unexpectedly empty
+	for i = 1, 12 do
+		local tplName = trafficPool[((i - 1) % #trafficPool) + 1]
+		local tpl = VehTemplates:FindFirstChild(tplName)
+		if tpl then
+			local loop = OsascoData.TrafficLoops[((i - 1) % #OsascoData.TrafficLoops) + 1]
+			local startIdx = ((i - 1) % #loop) + 1
+			local pA = loop[startIdx]
+			local pB = loop[(startIdx % #loop) + 1]
+			local c = tpl:Clone()
+			c.Name = "Traffic_" .. i
+			for _, d in ipairs(c:GetDescendants()) do
+				if d:IsA("BasePart") then d.Anchored = true; d.CanCollide = false
+				elseif d:IsA("Script") or d:IsA("LocalScript") then d:Destroy() end
+			end
+			local yaw = math.atan2(-(pB[1] - pA[1]), -(pB[2] - pA[2]))
+			c:PivotTo(CFrame.new(pA[1], AI_Y, pA[2]) * CFrame.Angles(0, yaw, 0))
+			c.Parent = TrafficFolder
+			table.insert(aiCars, {
+				model = c, useGraph = false, loop = loop, idx = (startIdx % #loop) + 1, dir = 1,
+				x = pA[1], z = pA[2], yaw = yaw,
+				baseSpeed = (tplName == "Onibus_Osasco") and 26 or 38 + (i % 4) * 4,
+				speed = 32,
+			})
+		end
 	end
 end
 
@@ -999,23 +1198,47 @@ RunService.Heartbeat:Connect(function(dt)
 		end
 	end
 
-	-- 12 Live AI Traffic Cars (yield to red signals!)
-	for _, c in ipairs(aiCars) do
-		local wp = c.loop[c.idx]
-		local dx, dz = wp[1] - c.x, wp[2] - c.z
-		local dist = math.sqrt(dx * dx + dz * dz)
-		if dist < 14 then
-			c.idx += (c.dir or 1)
-			if c.idx > #c.loop then c.idx = math.max(1, #c.loop - 1); c.dir = -1
-			elseif c.idx < 1 then c.idx = math.min(#c.loop, 2); c.dir = 1 end
-			wp = c.loop[c.idx]
-			dx, dz = wp[1] - c.x, wp[2] - c.z
-			dist = math.sqrt(dx * dx + dz * dz)
+	-- 42 Dynamic AI Traffic Cars (full 470-node graph, right-hand lanes, signal/player yielding, proximity recycling)
+	local plrPositions = {}
+	for _, plr in ipairs(Players:GetPlayers()) do
+		local hrp = plr.Character and plr.Character:FindFirstChild("HumanoidRootPart")
+		if hrp then
+			table.insert(plrPositions, hrp.Position)
 		end
+	end
+
+	for _, c in ipairs(aiCars) do
+		local tx, tz
+		if c.useGraph then
+			local tx0, tz0 = edgeTargetPos(c.currNode, c.nextNode, c.laneOffset or AI_LANE_OFFSET)
+			tx, tz = tx0, tz0
+			local dx0, dz0 = tx - c.x, tz - c.z
+			if dx0 * dx0 + dz0 * dz0 < 14 * 14 then
+				local oldCurr = c.currNode
+				c.currNode = c.nextNode
+				c.prevNode = oldCurr
+				c.nextNode = pickNextNode(c.prevNode, c.currNode)
+				tx, tz = edgeTargetPos(c.currNode, c.nextNode, c.laneOffset or AI_LANE_OFFSET)
+			end
+		else
+			local wp = c.loop[c.idx]
+			if math.sqrt((wp[1] - c.x)^2 + (wp[2] - c.z)^2) < 14 then
+				c.idx += (c.dir or 1)
+				if c.idx > #c.loop then c.idx = math.max(1, #c.loop - 1); c.dir = -1
+				elseif c.idx < 1 then c.idx = math.min(#c.loop, 2); c.dir = 1 end
+				wp = c.loop[c.idx]
+			end
+			tx, tz = wp[1], wp[2]
+		end
+
+		local dx, dz = tx - c.x, tz - c.z
+		local dist = math.sqrt(dx * dx + dz * dz)
 		local targetSpd = c.baseSpeed
-		-- Check red traffic lights ahead
-		if dist > 1 then
+		if dist > 0.5 then
 			local nx, nz = dx / dist, dz / dist
+			local cFwdX, cFwdZ = -math.sin(c.yaw), -math.cos(c.yaw)
+
+			-- Yield to red traffic signals ahead
 			for _, s in ipairs(signalModels) do
 				if s.state == "red" then
 					local sx, sz = s.pos.X - c.x, s.pos.Z - c.z
@@ -1026,26 +1249,132 @@ RunService.Heartbeat:Connect(function(dt)
 					end
 				end
 			end
-			-- Simple spacing check against other AI cars ahead
-			for _, other in ipairs(aiCars) do
-				if other ~= c then
-					local ox, oz = other.x - c.x, other.z - c.z
-					local od = math.sqrt(ox * ox + oz * oz)
-					if od < 30 and od > 0.5 then
-						local dot = (ox / od) * nx + (oz / od) * nz
-						if dot > 0.75 then targetSpd = 0; break end
+
+			-- Yield to other AI cars ahead in the same travel direction
+			if targetSpd > 0 then
+				for _, other in ipairs(aiCars) do
+					if other ~= c then
+						local ox, oz = other.x - c.x, other.z - c.z
+						local od = math.sqrt(ox * ox + oz * oz)
+						if od < 34 and od > 0.5 then
+							local dot = (ox / od) * nx + (oz / od) * nz
+							if dot > 0.76 then
+								local oFwdX, oFwdZ = -math.sin(other.yaw), -math.cos(other.yaw)
+								local hDot = cFwdX * oFwdX + cFwdZ * oFwdZ
+								if hDot > 0.4 then
+									targetSpd = 0
+									break
+								end
+							end
+						end
 					end
 				end
 			end
+
+			-- Yield to player vehicles ahead
+			if targetSpd > 0 then
+				for _, pv in ipairs(activeVehicles) do
+					local ch = pv.chassis
+					if ch and ch.Parent then
+						local px, pz = ch.Position.X - c.x, ch.Position.Z - c.z
+						local pd = math.sqrt(px * px + pz * pz)
+						if pd < 38 and pd > 0.5 then
+							local dot = (px / pd) * nx + (pz / pd) * nz
+							if dot > 0.72 then targetSpd = 0; break end
+						end
+					end
+				end
+			end
+
+			-- Yield to walking players ahead
+			if targetSpd > 0 then
+				for _, pPos in ipairs(plrPositions) do
+					local px, pz = pPos.X - c.x, pPos.Z - c.z
+					local pd = math.sqrt(px * px + pz * pz)
+					if pd < 38 and pd > 0.5 then
+						local dot = (px / pd) * nx + (pz / pd) * nz
+						if dot > 0.72 then targetSpd = 0; break end
+					end
+				end
+			end
+
 			c.speed += (targetSpd - c.speed) * math.min(1, dt * 4.5)
 			local step = math.min(dist, c.speed * dt)
 			c.x += nx * step
 			c.z += nz * step
 			local tyaw = math.atan2(-dx, -dz)
-			-- Shortest-angle smooth yaw interpolation
 			local diff = ((tyaw - c.yaw + math.pi) % (math.pi * 2)) - math.pi
-			c.yaw += diff * math.min(1, dt * 5.0)
-			c.model:PivotTo(CFrame.new(c.x, 0.35, c.z) * CFrame.Angles(0, c.yaw, 0))
+			c.yaw += diff * math.min(1, dt * 5.5)
+			c.model:PivotTo(CFrame.new(c.x, AI_Y, c.z) * CFrame.Angles(0, c.yaw, 0))
+		end
+	end
+
+	-- Dynamic proximity recycling (keep streets lively wherever players drive!)
+	if useGraphTraffic and #plrPositions > 0 then
+		aiRecycleTimer += dt
+		if aiRecycleTimer >= 2.5 then
+			aiRecycleTimer = 0
+			for _, c in ipairs(aiCars) do
+				local nearestSq = math.huge
+				for _, pPos in ipairs(plrPositions) do
+					local dx, dz = c.x - pPos.X, c.z - pPos.Z
+					local d2 = dx * dx + dz * dz
+					if d2 < nearestSq then nearestSq = d2 end
+				end
+				if nearestSq > AI_RECYCLE_MAX_DIST * AI_RECYCLE_MAX_DIST then
+					local anchor = plrPositions[math.random(1, #plrPositions)]
+					local cands = {}
+					for _, nIdx in ipairs(validDriveNodes) do
+						local gn = graphNodes[nIdx]
+						local adx, adz = gn[1] - anchor.X, gn[2] - anchor.Z
+						local ad2 = adx * adx + adz * adz
+						if ad2 >= AI_RECYCLE_MIN_SPAWN * AI_RECYCLE_MIN_SPAWN and ad2 <= AI_RECYCLE_MAX_SPAWN * AI_RECYCLE_MAX_SPAWN then
+							local okPlr = true
+							for _, pPos in ipairs(plrPositions) do
+								local pdx, pdz = gn[1] - pPos.X, gn[2] - pPos.Z
+								if pdx * pdx + pdz * pdz <= AI_RECYCLE_ANY_PLR_MIN * AI_RECYCLE_ANY_PLR_MIN then
+									okPlr = false; break
+								end
+							end
+							if okPlr then
+								table.insert(cands, nIdx)
+							end
+						end
+					end
+					if #cands > 0 then
+						for _ = 1, 6 do
+							local chosen = cands[math.random(1, #cands)]
+							local gn = graphNodes[chosen]
+							local okGap = true
+							for _, other in ipairs(aiCars) do
+								if other ~= c then
+									local odx, odz = other.x - gn[1], other.z - gn[2]
+									if odx * odx + odz * odz < AI_RECYCLE_CAR_GAP * AI_RECYCLE_CAR_GAP then
+										okGap = false; break
+									end
+								end
+							end
+							if okGap then
+								local nbrs = validAdj[chosen]
+								local nb = nbrs[math.random(1, #nbrs)]
+								local pA, pB = graphNodes[chosen], graphNodes[nb]
+								local ex, ez = pB[1] - pA[1], pB[2] - pA[2]
+								local el = math.sqrt(ex * ex + ez * ez)
+								local enx, enz = (el > 0.001) and (ex / el) or 0, (el > 0.001) and (ez / el) or -1
+								c.prevNode = chosen
+								c.currNode = chosen
+								c.nextNode = nb
+								c.x = pA[1] + (-enz) * AI_LANE_OFFSET
+								c.z = pA[2] + enx * AI_LANE_OFFSET
+								c.yaw = math.atan2(-enx, -enz)
+								c.speed = c.baseSpeed * 0.65
+								c.model:PivotTo(CFrame.new(c.x, AI_Y, c.z) * CFrame.Angles(0, c.yaw, 0))
+								break
+							end
+						end
+					end
+				end
+			end
 		end
 	end
 end)
