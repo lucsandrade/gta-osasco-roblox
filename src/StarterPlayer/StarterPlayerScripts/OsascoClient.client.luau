@@ -788,7 +788,10 @@ end
 
 local function isOwned(carId)
 	for _, cat in ipairs(OsascoData.VehiclesCatalog) do
-		if cat.id == carId and cat.price == 0 then return true end
+		if cat.id == carId and cat.price == 0 then
+			if cat.role == "Cidadão" then return true end
+			return state.job == cat.role
+		end
 	end
 	for _, id in ipairs(state.ownedCars) do
 		if id == carId then return true end
@@ -882,9 +885,22 @@ local function renderPhone()
 	elseif activeTab == "garagem" then
 		for i, c in ipairs(OsascoData.VehiclesCatalog) do
 			local owned = isOwned(c.id)
-			addRow(i, c.name, string.format("~%d km/h • %s", math.floor(c.maxSpeed * 1.85), c.role), owned and "CHAMAR" or ("R$ " .. c.price), owned and Color3.fromRGB(56, 189, 248) or Color3.fromRGB(52, 211, 153), function()
-				if owned then RPAction:FireServer("spawnCar", c.id) else RPAction:FireServer("buyCar", c.id) end
-				setPhoneVisible(false)
+			local isRoleLocked = (c.price == 0 and c.role ~= "Cidadão" and state.job ~= c.role)
+			local btnTxt = owned and "CHAMAR" or (isRoleLocked and ("VIRAR " .. c.role:upper()) or ("R$ " .. c.price))
+			local btnCol = owned and Color3.fromRGB(56, 189, 248) or (isRoleLocked and Color3.fromRGB(245, 158, 11) or Color3.fromRGB(52, 211, 153))
+			addRow(i, c.name, string.format("~%d km/h • %s", math.floor(c.maxSpeed * 1.45), c.role), btnTxt, btnCol, function()
+				if owned then
+					RPAction:FireServer("spawnCar", c.id)
+					setPhoneVisible(false)
+				elseif isRoleLocked then
+					RPAction:FireServer("setJob", c.role)
+					task.delay(0.3, function()
+						if phoneOpen and activeTab == "garagem" then renderPhone() end
+					end)
+				else
+					RPAction:FireServer("buyCar", c.id)
+					setPhoneVisible(false)
+				end
 			end)
 		end
 	elseif activeTab == "gps" then

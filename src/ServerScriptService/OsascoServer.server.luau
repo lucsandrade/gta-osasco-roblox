@@ -64,9 +64,23 @@ end
 
 local function isOwned(data, carId)
 	local entry = getCatalogEntry(carId)
-	if entry.price == 0 then return true end
+	if entry.price == 0 then
+		if entry.role == "Cidadão" then return true end
+		return data.job == entry.role
+	end
 	return data.ownedCars[carId] == true
 end
+
+local lastMissionTime = {}
+local lastClockChange = -999
+local MISSION_JOB_BONUS = {
+	dogao_estacao = {["Cidadão"] = true, ["Motorista"] = true},
+	encomenda_calcadao = {["Entregador"] = true},
+	entrega_autonomistas = {["Entregador"] = true},
+	corrida_shopping = {["Taxista"] = true},
+	patrulha_centro = {["GCM"] = true},
+	rota_empresarial = {["Empresário"] = true},
+}
 
 local function savePlayer(player)
 	local data = playerData[player]
@@ -859,11 +873,23 @@ end)
 
 Players.PlayerRemoving:Connect(function(player)
 	savePlayer(player)
-	if playerCars[player] and playerCars[player].model then
-		playerCars[player].model:Destroy()
+	if playerCars[player] then
+		for idx, v in ipairs(activeVehicles) do
+			if v == playerCars[player] then table.remove(activeVehicles, idx) break end
+		end
+		if playerCars[player].model and playerCars[player].model.Parent then
+			playerCars[player].model:Destroy()
+		end
 	end
 	playerCars[player] = nil
 	playerData[player] = nil
+	lastMissionTime[player] = nil
+end)
+
+game:BindToClose(function()
+	for _, plr in ipairs(Players:GetPlayers()) do
+		savePlayer(plr)
+	end
 end)
 
 -- Paycheck timer (60s)
@@ -903,11 +929,26 @@ MissionEvent.OnServerEvent:Connect(function(plr, action, payload)
 	if action == "complete" and type(payload) == "number" then
 		local m = OsascoData.Missions[payload]
 		if m then
-			data.money += m.reward
+			local now = tick()
+			if lastMissionTime[plr] and (now - lastMissionTime[plr]) < 8 then
+				return
+			end
+			lastMissionTime[plr] = now
+			local reward = m.reward
+			local bonusMap = MISSION_JOB_BONUS[m.id]
+			local hasBonus = bonusMap and bonusMap[data.job] == true
+			if hasBonus then
+				reward = math.floor(m.reward * 1.25)
+			end
+			data.money += reward
 			data.missions += 1
 			syncStats(plr)
 			savePlayer(plr)
-			notify(plr, "Missão Concluída!", string.format("%s: +R$ %d!", m.title, m.reward), "success")
+			if hasBonus then
+				notify(plr, "Bônus de Profissão +25%!", string.format("%s (%s): +R$ %d!", m.title, data.job, reward), "success")
+			else
+				notify(plr, "Missão Concluída!", string.format("%s: +R$ %d!", m.title, reward), "success")
+			end
 		end
 	elseif action == "discover" and type(payload) == "string" then
 		if not data.discovered[payload] then
@@ -923,8 +964,13 @@ end)
 local function spawnPersonalCar(plr, tplName)
 	local data = playerData[plr]
 	if not data then return end
-	if not isOwned(data, tplName) then
-		notify(plr, "Garagem", "Compre este veículo primeiro no Celular RP!", "warn")
+	local cat = getCatalogEntry(tplName)
+	if not isOwned(data, cat.id) then
+		if cat.price == 0 and cat.role ~= "Cidadão" then
+			notify(plr, "Veículo de Profissão", "Assuma a profissão " .. cat.role .. " no Celular RP [M]!", "warn")
+		else
+			notify(plr, "Garagem", "Compre este veículo primeiro no Celular RP!", "warn")
+		end
 		return
 	end
 	if playerCars[plr] and playerCars[plr].model and playerCars[plr].model.Parent then
@@ -939,13 +985,36 @@ local function spawnPersonalCar(plr, tplName)
 	if hrp then
 		local fwd = hrp.CFrame.LookVector
 		local side = hrp.CFrame.RightVector
-		x = hrp.Position.X + side.X * 14 + fwd.X * 6
-		z = hrp.Position.Z + side.Z * 14 + fwd.Z * 6
 		yaw = math.atan2(-fwd.X, -fwd.Z)
+		local blockList = {}
+		local bFld = OsascoWorld:FindFirstChild("Buildings")
+		if bFld then table.insert(blockList, bFld) end
+		local pFld = OsascoWorld:FindFirstChild("Props")
+		local cbFld = pFld and pFld:FindFirstChild("ContainmentBarriers")
+		if cbFld then table.insert(blockList, cbFld) end
+		local spParams = OverlapParams.new()
+		spParams.FilterType = Enum.RaycastFilterType.Include
+		spParams.FilterDescendantsInstances = blockList
+		local offsets = {
+			{side.X * 14, side.Z * 14},
+			{-side.X * 14, -side.Z * 14},
+			{fwd.X * 16, fwd.Z * 16},
+			{-fwd.X * 16, -fwd.Z * 16},
+			{side.X * 10 + fwd.X * 10, side.Z * 10 + fwd.Z * 10},
+		}
+		x = hrp.Position.X + offsets[1][1]
+		z = hrp.Position.Z + offsets[1][2]
+		for _, off in ipairs(offsets) do
+			local cx = hrp.Position.X + off[1]
+			local cz = hrp.Position.Z + off[2]
+			if #workspace:GetPartBoundsInBox(CFrame.new(cx, 5, cz), Vector3.new(10, 8, 18), spParams) == 0 then
+				x, z = cx, cz
+				break
+			end
+		end
 	end
-	local rec = spawnDrivableVehicle(tplName, x, z, yaw, plr)
+	local rec = spawnDrivableVehicle(cat.id, x, z, yaw, plr)
 	playerCars[plr] = rec
-	local cat = getCatalogEntry(tplName)
 	notify(plr, "Garagem RP", cat.name .. " entregue perto de você!", "success")
 end
 
@@ -963,7 +1032,11 @@ RPAction.OnServerEvent:Connect(function(plr, action, arg)
 		data.job = job.id
 		syncStats(plr)
 		savePlayer(plr)
-		notify(plr, "Nova Profissão", string.format("%s — Salário R$ %d/min!", job.id, job.pay), "info")
+		if job.id == "Taxista" or job.id == "Motorista" or job.id == "GCM" then
+			notify(plr, "Nova Profissão", string.format("%s ativo! R$ %d/min + veículo exclusivo liberado na Garagem [M]!", job.id, job.pay), "success")
+		else
+			notify(plr, "Nova Profissão", string.format("%s — Salário R$ %d/min!", job.id, job.pay), "info")
+		end
 	elseif action == "buyCar" and type(arg) == "string" then
 		local cat = getCatalogEntry(arg)
 		if isOwned(data, cat.id) then
@@ -1004,6 +1077,12 @@ RPAction.OnServerEvent:Connect(function(plr, action, arg)
 			end
 		end
 	elseif action == "setClock" and type(arg) == "number" then
+		local now = tick()
+		if (now - lastClockChange) < 12 then
+			notify(plr, "Clima", "Aguarde alguns segundos para mudar o clima novamente.", "warn")
+			return
+		end
+		lastClockChange = now
 		local t = math.clamp(arg, 0, 23.9)
 		Lighting.ClockTime = t
 		local atm = Lighting:FindFirstChildOfClass("Atmosphere")
@@ -1034,6 +1113,9 @@ RPAction.OnServerEvent:Connect(function(plr, action, arg)
 			if cc then cc.TintColor = Color3.fromRGB(255, 255, 255); cc.Contrast = 0.11; cc.Saturation = 0.16 end
 		end
 		applyNightLights(t >= 18.0 or t <= 6.2)
+		for _, other in ipairs(Players:GetPlayers()) do
+			notify(other, "Clima", "Clima alterado por " .. plr.DisplayName, "info")
+		end
 	end
 end)
 
