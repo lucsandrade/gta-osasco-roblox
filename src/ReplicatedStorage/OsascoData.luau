@@ -14,6 +14,10 @@ OsascoData.Landmarks = {
 	{id="catedral",name="Catedral de Santo Antônio",short="Catedral",x=-2064,z=3444.9,r=124,g=58,b=237},
 	{id="prefeitura",name="Prefeitura de Osasco",short="Prefeitura",x=881.7,z=4156.5,r=15,g=118,b=110},
 	{id="shopping_uniao",name="Shopping União de Osasco",short="Shopping",x=3356.7,z=3240.6,r=219,g=39,b=119},
+	{id="ponte_metalica",name="Ponte Metálica de Osasco",short="Ponte Metálica",x=1166,z=3576,r=56,g=189,b=248},
+	{id="supershopping",name="SuperShopping Osasco",short="SuperShopping",x=1616,z=2536,r=249,g=115,b=22},
+	{id="faculdade_autonomistas",name="Faculdade de Osasco",short="Faculdade",x=1526,z=2976,r=99,g=102,b=241},
+	{id="terminal_vila_yara",name="Terminal Vila Yara",short="Term. V. Yara",x=4060,z=4460,r=16,g=185,b=129},
 }
 
 OsascoData.VehiclesCatalog = {

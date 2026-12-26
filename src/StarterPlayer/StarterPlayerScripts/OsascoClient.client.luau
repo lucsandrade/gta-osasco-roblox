@@ -220,7 +220,7 @@ local jobPill = Instance.new("TextLabel")
 jobPill.Size = UDim2.new(1, -24, 0, 20)
 jobPill.Position = UDim2.new(0, 12, 0, 36)
 jobPill.BackgroundTransparency = 1
-jobPill.Text = "Cidadão • 0/7 Marcos"
+jobPill.Text = "Cidadão • 0/" .. #OsascoData.Landmarks .. " Marcos"
 jobPill.Font = Enum.Font.GothamBold
 jobPill.TextSize = 11
 jobPill.TextXAlignment = Enum.TextXAlignment.Left
@@ -1015,7 +1015,7 @@ RPAction.OnClientEvent:Connect(function(action, payload)
 		moneyLbl.Text = "R$ " .. tostring(state.money)
 		local dc = 0
 		for _, v in pairs(state.discovered) do if v then dc += 1 end end
-		jobPill.Text = string.format("%s • %d/7 Marcos", state.job, dc)
+		jobPill.Text = string.format("%s • %d/%d Marcos", state.job, dc, #OsascoData.Landmarks)
 		if phoneOpen then renderPhone() end
 	end
 end)

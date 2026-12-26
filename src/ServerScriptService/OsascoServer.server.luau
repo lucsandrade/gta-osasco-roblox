@@ -1225,11 +1225,24 @@ RunService.Heartbeat:Connect(function(dt)
 					v.speed = v.speed + (actualFwd - v.speed) * math.min(1, dt * 10)
 				end
 				v.lv.PlaneVelocity = Vector2.new(fwdX * v.speed, fwdZ * v.speed)
-				-- Dynamic suspension body roll & pitch
+				-- 3D ramp-climbing slope pitch + dynamic suspension body roll & pitch
+				local slopePitch = 0
+				local rcExclude = {v.model, TrafficFolder, NPCFolder}
+				for _, plr in ipairs(Players:GetPlayers()) do
+					if plr.Character then table.insert(rcExclude, plr.Character) end
+				end
+				local rcParams = RaycastParams.new()
+				rcParams.FilterType = Enum.RaycastFilterType.Exclude
+				rcParams.FilterDescendantsInstances = rcExclude
+				local hit = workspace:Raycast(v.chassis.Position + Vector3.new(0, 1.5, 0), Vector3.new(0, -9, 0), rcParams)
+				if hit and hit.Normal.Y > 0.65 then
+					local n = hit.Normal
+					slopePitch = math.asin(math.clamp(-(fwdX * n.X + fwdZ * n.Z), -0.32, 0.32))
+				end
 				local targetRoll = -steer * speedRatio * (handbrake and 0.095 or 0.065)
-				local targetPitch = math.clamp(accelCmd * 0.0009, -0.04, 0.04)
+				local targetPitch = slopePitch + math.clamp(accelCmd * 0.0009, -0.04, 0.04)
 				v.roll = (v.roll or 0) + (targetRoll - (v.roll or 0)) * math.min(1, dt * 9)
-				v.pitch = (v.pitch or 0) + (targetPitch - (v.pitch or 0)) * math.min(1, dt * 8)
+				v.pitch = (v.pitch or 0) + (targetPitch - (v.pitch or 0)) * math.min(1, dt * 10)
 				v.ao.CFrame = CFrame.Angles(0, v.yaw, 0) * CFrame.Angles(v.pitch, 0, v.roll)
 				v.chassis:SetAttribute("SpeedKmh", math.floor(math.abs(v.speed) * 1.45))
 				v.chassis:SetAttribute("Drifting", handbrake and math.abs(v.speed) > 16)
