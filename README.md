@@ -8,20 +8,19 @@ Ambas as versões compartilham o mesmo traçado real de **Osasco (SP)** extraíd
 - **Nome**: `GTA-Osasco-Roblox`
 - **Place ID**: `114271223033466`
 - **Universe ID**: `10794797128`
-- **Versão salva na nuvem**: **v29** (TeamCreate — pronta para publicação)
+- **Versão salva na nuvem**: **v30** (TeamCreate — pronta para publicação)
+
+## Novidades da v30 (Asfalto HD Uniforme em 100% das Ruas & Cruzamentos)
+- **Fim das ruas cinza lisas**:
+  - Aplicada a textura HD de asfalto (`rbxassetid://267978269`, `18×18`, transparência `0.28`, cor `46, 50, 58`) em todos os **`2.347` trechos de ruas secundárias** (face `Top`) e **`2.697` discos de cruzamento** (face `Right`) que ainda estavam sem textura.
+  - Agora **`5.591 / 5.591`** ruas, avenidas e cruzamentos exibem o mesmo asfalto HD uniforme (`0` sem textura).
+  - **`0` novas `BaseParts`** (`25.687` inalterado), `BaseParts` em memória inalterado (`107,8 MB`) e apenas **`+0,6 MB`** de `Instances` (`123,7 MB`, `StreamingEnabled = true`).
 
 ## Novidades da v29 (Centro Denso Alinhado às Ruas & Mapa no `[N]` sem Menu do Roblox)
-- **Centro e ruas vazias densamente populados (`2.200` prédios alinhados)**:
-  - **Passo 1 — Alinhamento ao longo das ruas**: `1.500` prédios posicionados colados nas duas margens das ruas reais, orientados pelo `CFrame` da via (com `SAT` 2D exato para zero sobreposição entre prédios).
-  - **Passo 2 — Preenchimento de miolos de quarteirão**: `700` prédios no interior dos blocos urbanos (total **`2.200`** em `BldgFill_1..14`, sendo `620` torres de vidro e `1.580` prédios/sobrados paulistas).
-  - **Centro (`r <= 1200`)**: saltou de `46` para **`475`** prédios novos (**`761`** no total com os originais!).
-  - **Anel interno (`1200..2400`)**: saltou de `199` para **`942`** (**`1.350`** no total!).
-  - **Bairros externos (`> 2400`)**: `705` → **`783`** (**`1.863`** no total!).
-  - Total na cidade: **`3.974` prédios texturizados em 4 faces** (`1.774` originais OSM + `2.200` preenchimento HD) com **`0/2.200` sobreposições ao asfalto**, `25.687` `BaseParts` totais e apenas **`+0,9 MB`** de memória `Instances` (`123,1 MB`, `StreamingEnabled = true`).
-- **Menu padrão do `TAB` (PlayerList do Roblox) desativado + tecla `[N]` para o Mapa**:
-  - `StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.PlayerList, false)` aplicado no startup com retry seguro.
-  - Botão e barra de atalhos atualizados para **`[N] MAPA`** / **`N Mapa`**.
-  - **`[N]`** abre o Mapa de Osasco como tecla principal, e **`[TAB]`** continua funcionando como atalho secundário sem abrir a lista de jogadores/dinheiro do Roblox!
+- **`2.200` prédios HD alinhados às ruas** (`1.500` nas margens + `700` no miolo dos quarteirões; **`3.974` prédios** no total com os originais OSM, `0/2.200` sobreposições ao asfalto).
+- **Centro (`r <= 1200`)**: `46` → **`475`** novos (**`761`** no total).
+- **Anel interno (`1200..2400`)**: `199` → **`942`** (**`1.350`** no total).
+- **Menu padrão do `TAB` (`PlayerList`) desativado** com `StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.PlayerList, false)` e atalho principal do Mapa movido para **`[N]`** (`TAB` segue como atalho secundário sem abrir a lista do Roblox).
 
 ## Novidades da v28 & v27
 - **Cruzamentos limpos**: `0/686` calçadas, `0/300` meios-fios e `0/1.774` prédios originais invadindo o asfalto.
