@@ -1,0 +1,27 @@
+{
+  "name": "GTA-Osasco-Roblox",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "$className": "ReplicatedStorage",
+      "OsascoData": {
+        "$path": "src/ReplicatedStorage/OsascoData.luau"
+      }
+    },
+    "ServerScriptService": {
+      "$className": "ServerScriptService",
+      "OsascoServer": {
+        "$path": "src/ServerScriptService/OsascoServer.server.luau"
+      }
+    },
+    "StarterPlayer": {
+      "$className": "StarterPlayer",
+      "StarterPlayerScripts": {
+        "$className": "StarterPlayerScripts",
+        "OsascoClient": {
+          "$path": "src/StarterPlayer/StarterPlayerScripts/OsascoClient.client.luau"
+        }
+      }
+    }
+  }
+}
