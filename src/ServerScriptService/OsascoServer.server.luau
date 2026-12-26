@@ -197,11 +197,11 @@ local function spawnDrivableVehicle(tplName, x, z, yawRad, ownerPlayer)
 	local chassisH = isBus and 4.2 or 2.6
 	local chassis = Instance.new("Part")
 	chassis.Name = "Chassis"
-	chassis.Size = Vector3.new(math.clamp(dims.X * 0.85, 5.2, 9.5), chassisH, math.clamp(dims.Z * 0.85, 11.5, 29.0))
+	chassis.Size = Vector3.new(math.clamp(dims.X * 0.78, 4.8, 9.0), chassisH, math.clamp(dims.Z * 0.80, 10.5, 27.5))
 	chassis.Transparency = 1
 	chassis.CanCollide = true
 	chassis.Anchored = false
-	chassis.CustomPhysicalProperties = PhysicalProperties.new(isBus and 4.5 or 2.0, 0.25, 0.0, 1.0, 1.0)
+	chassis.CustomPhysicalProperties = PhysicalProperties.new(isBus and 4.5 or 2.2, 0.0, 0.0, 100, 100)
 	local spawnCF = CFrame.new(x, chassisH / 2 + 0.5, z) * CFrame.Angles(0, yawRad, 0)
 	chassis.CFrame = spawnCF
 	chassis.Parent = car
@@ -211,7 +211,7 @@ local function spawnDrivableVehicle(tplName, x, z, yawRad, ownerPlayer)
 	local visual = tpl:Clone()
 	visual.Name = "BodyMesh"
 	-- Templates have WorldPivot at bottom-center facing -Z!
-	visual:PivotTo(spawnCF * CFrame.new(0, -chassisH / 2 + 0.14, 0))
+	visual:PivotTo(spawnCF * CFrame.new(0, -chassisH / 2 + 0.26, 0))
 	for _, d in ipairs(visual:GetDescendants()) do
 		if d:IsA("BasePart") then
 			d.Anchored = false
@@ -370,6 +370,8 @@ local function spawnDrivableVehicle(tplName, x, z, yawRad, ownerPlayer)
 		ao = ao,
 		yaw = yawRad,
 		speed = 0,
+		roll = 0,
+		pitch = 0,
 		maxSpeed = cat.maxSpeed,
 		accel = cat.accel,
 		brakeLamps = brakeLamps,
@@ -781,6 +783,13 @@ RPAction.OnServerEvent:Connect(function(plr, action, arg)
 		notify(plr, "Veículo Comprado!", cat.name .. " adicionado à sua Garagem!", "success")
 	elseif action == "spawnCar" and type(arg) == "string" then
 		spawnPersonalCar(plr, arg)
+	elseif action == "handbrake" then
+		local ch = plr.Character
+		local hum = ch and ch:FindFirstChildOfClass("Humanoid")
+		local seat = hum and hum.SeatPart
+		if seat and seat.Parent then
+			seat.Parent:SetAttribute("Handbrake", arg == true)
+		end
 	elseif action == "toggleSiren" then
 		local ch = plr.Character
 		local hum = ch and ch:FindFirstChildOfClass("Humanoid")
@@ -898,30 +907,66 @@ RunService.Heartbeat:Connect(function(dt)
 			if occ then
 				local throttle = v.seat.ThrottleFloat
 				local steer = v.seat.SteerFloat
-				local target = throttle * v.maxSpeed
-				local rate = (throttle ~= 0) and (42 * v.accel) or 34
-				if throttle < 0 and v.speed > 4 then rate = 78 end
+				local handbrake = (v.model:GetAttribute("Handbrake") == true)
+				local maxRev = -v.maxSpeed * 0.42
+				local target = (throttle >= 0) and (throttle * v.maxSpeed) or (throttle * math.abs(maxRev))
+				local braking = (throttle < 0 and v.speed > 2) or (throttle > 0 and v.speed < -2) or handbrake
+				local rate = 22
+				if handbrake then
+					target = 0
+					rate = 36
+				elseif braking then
+					rate = 112
+				elseif throttle ~= 0 then
+					rate = 56 * v.accel
+				end
+				local prevSpeed = v.speed
 				if v.speed < target then
 					v.speed = math.min(target, v.speed + rate * dt)
 				else
 					v.speed = math.max(target, v.speed - rate * dt)
 				end
-				if math.abs(v.speed) > 1.5 then
+				local accelCmd = (v.speed - prevSpeed) / math.max(dt, 0.001)
+				local speedRatio = math.clamp(math.abs(v.speed) / math.max(1, v.maxSpeed), 0, 1)
+				-- Speed-sensitive GTA arcade steering (+45% drift agility on Shift!)
+				if math.abs(v.speed) > 1.2 then
 					local dirSign = (v.speed >= 0) and 1 or -1
-					v.yaw -= steer * dirSign * 1.95 * math.clamp(math.abs(v.speed) / 28, 0.35, 1.0) * dt
+					local turnRate = 2.35 - 0.90 * speedRatio
+					if handbrake then turnRate *= 1.45 end
+					local lowFactor = math.clamp(math.abs(v.speed) / 18, 0.45, 1.0)
+					v.yaw -= steer * dirSign * turnRate * lowFactor * dt
 				end
 				local fwdX, fwdZ = -math.sin(v.yaw), -math.cos(v.yaw)
+				-- Wall collision anti-jitter damping
+				local actualFwd = v.chassis.AssemblyLinearVelocity:Dot(Vector3.new(fwdX, 0, fwdZ))
+				local dirSign = (v.speed >= 0) and 1 or -1
+				if math.abs(v.speed) > 14 and actualFwd * dirSign < math.abs(v.speed) * 0.40 then
+					v.speed = v.speed + (actualFwd - v.speed) * math.min(1, dt * 10)
+				end
 				v.lv.PlaneVelocity = Vector2.new(fwdX * v.speed, fwdZ * v.speed)
-				v.ao.CFrame = CFrame.Angles(0, v.yaw, 0)
+				-- Dynamic suspension body roll & pitch
+				local targetRoll = -steer * speedRatio * (handbrake and 0.095 or 0.065)
+				local targetPitch = math.clamp(accelCmd * 0.0009, -0.04, 0.04)
+				v.roll = (v.roll or 0) + (targetRoll - (v.roll or 0)) * math.min(1, dt * 9)
+				v.pitch = (v.pitch or 0) + (targetPitch - (v.pitch or 0)) * math.min(1, dt * 8)
+				v.ao.CFrame = CFrame.Angles(0, v.yaw, 0) * CFrame.Angles(v.pitch, 0, v.roll)
 				v.chassis:SetAttribute("SpeedKmh", math.floor(math.abs(v.speed) * 1.85))
-				local braking = (throttle < 0 and v.speed > 2)
+				v.chassis:SetAttribute("Drifting", handbrake and math.abs(v.speed) > 16)
 				for _, bl in ipairs(v.brakeLamps) do
 					bl.Color = braking and Color3.fromRGB(255, 36, 36) or Color3.fromRGB(150, 22, 22)
 				end
 			else
-				v.speed = v.speed * math.max(0, 1 - dt * 5)
+				v.speed = v.speed * math.max(0, 1 - dt * 6)
+				v.roll = (v.roll or 0) * math.max(0, 1 - dt * 8)
+				v.pitch = (v.pitch or 0) * math.max(0, 1 - dt * 8)
+				if math.abs(v.speed) < 1.0 then
+					v.speed = 0
+					v.chassis.AssemblyLinearVelocity = Vector3.zero
+				end
 				v.lv.PlaneVelocity = Vector2.zero
 				v.ao.CFrame = CFrame.Angles(0, v.yaw, 0)
+				v.model:SetAttribute("Handbrake", false)
+				v.chassis:SetAttribute("Drifting", false)
 				v.chassis:SetAttribute("SpeedKmh", 0)
 			end
 			-- Siren glow

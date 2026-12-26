@@ -8,35 +8,35 @@ Ambas as versões compartilham o mesmo traçado real de **Osasco (SP)** extraíd
 - **Nome**: `GTA-Osasco-Roblox`
 - **Place ID**: `114271223033466`
 - **Universe ID**: `10794797128`
-- **Versão salva na nuvem**: **v25** (TeamCreate — pronta para publicação)
+- **Versão salva na nuvem**: **v27** (TeamCreate — pronta para publicação)
 
-## Correções & Polimento Final de QA (v25)
-- **Todas as 2.909 ruas desenterradas**: removidos os **16 `BaseTile`** elevados (`topY = +2.20`) que cobriam a Av. dos Autonomistas, Catedral, Prefeitura e Shopping União. Reconstruída malha contínua de **35 `BaseTile`s** (`topY = 0.00`, cobrindo 100% da cidade sem nenhum buraco).
-- **Proteção de limite do mapa & anti-void**: **4 paredes invisíveis sólidas** (`BoundaryWalls`) cercando toda a área urbana (`X ∈ [-3760..4960], Z ∈ [-2060..6460]`) + guarda de segurança no servidor que retorna jogadores/veículos para a via caso saiam do limite.
-- **Veículos 100% alinhados e completos**:
-  - **`Sedan_Taxi` desinvertido** (rotacionado 180° — faróis agora em `Z < 0`, `taxiHeadFwdDot = +6.96`).
-  - **`VW_Gol` completo com 4 rodas** (clonadas as rodas `FL`, `RR`, `RL` simétricas com calotas para fora).
-  - Todos os **7 templates** verificados com frente em `-Z`, traseira em `+Z`, saída limpa para a esquerda e `LinearVelocity.RelativeTo = World`.
-  - **9 spawns alinhados em cima do asfalto** com **0 colisões**.
-- **Ruas, Prédios, Props & Marcos**:
-  - **0 props bloqueando ruas**, **0 dentro de prédios**, **0 flutuando** (83 realocados, 28 removidos, 35 assentados no chão).
-  - **580 prédios externos texturizados** em 4 faces (total **1.843 prédios** com HD real).
-  - **Catedral de Santo Antônio** (cúpula única, portal, vitral rosácea e escadaria encostados na nave), **Prefeitura** (fachada de vidro escuro + **Agência de Empregos RP** no `[F]`), **Shopping União** (teto moderno, faixa magenta e átrio escuro) e **Garagem do Largo** interativa (`[F]`).
-- **Tráfego IA & Pedestres sem colisão**:
-  - **4 rotas de trânsito IA** com **0 colisões** e ida-e-volta suave (*ping-pong*) + **12 carros IA** respeitando **24 semáforos**.
-  - **5 caminhos de pedestres limpos** com **32 NPCs R15 animados**.
-- **Minimapa Real 2048×2048 px + HUD AAA + Celular RP**:
-  - Imagem vetorial real do OpenStreetMap (`rbxassetid://123703650076138`), minimapa circular giratório `CanvasGroup`, rota GPS A* 100% conectada (470 nós), **198/198 nomes reais de ruas**, **Mapa completo interativo (`[TAB]`)**, **Celular RP (`[M]`)** com 5 abas (*Jobs*, *Garagem*, *GPS*, *Missões*, *Clima*), **Dogão consumível (`[F]`)**, velocímetro digital e áudio moderno.
+## Novidades da v27 (Direção Suave GTA & Zero Travamento!)
+- **7.225 degraus de colisão eliminados (fim do bug da área cinza!)**:
+  - Todas as camadas planas (`7.091` partes de asfalto/calçadas/meio-fio/trilhos/cilindros de cruzamento, `128` gramados/overlays e `6` lajes de praça) passaram para `CanCollide = false`.
+  - O carro agora desliza em **um único piso plano contínuo** (`35 BaseTiles` em `topY = 0.00`) — zero engasgos ao entrar na área cinza, cruzar calçadas ou atravessar trilhos da CPTM!
+- **Física Arcade GTA + Drift (`[Shift]`) + Câmera Suave**:
+  - Chassi sem atrito (`Friction = 0`) e pneus assentados visualmente no topo do asfalto (`+0.26`).
+  - Arrancada ágil (`56 * accel`), frenagem forte (`112`), ré controlada (`-0.42 * maxSpeed`), direção sensível à velocidade, **Drift/Freio de mão no `LeftShift`** (+45% de agilidade nas curvas + selo `DRIFT!` no velocímetro).
+  - **Suspensão dinâmica (roll/pitch)** nas curvas e freadas, amortecimento anti-jitter ao raspar em paredes e **câmera traseira suave automática** estilo GTA quando dirigindo.
+- **HUD livre do TopBar do Roblox**:
+  - Cartão de missão reposicionado abaixo dos ícones nativos do Roblox (`Y = 68`), barra superior direita alinhada (`Y = 62`) e chip `Shift Drift` adicionado à barra de atalhos.
+- **Console limpo**: removido ID de som de motor inválido (`9114074840`) → **0 erros de script**.
+
+## Demais Recursos (v25+)
+- **2.909 ruas reais**, **1.843 prédios texturizados em 4 faces**, **4 paredes invisíveis (`BoundaryWalls`)** + trava anti-void no servidor.
+- **7 veículos Full HD alinhados a `-Z`** (`Sedan_Taxi` desinvertido, `VW_Gol` completo com 4 rodas), **9 spawns no asfalto** (0 colisões), **saída limpa pela esquerda**.
+- **32 pedestres R15 animados**, **12 carros IA** em **4 rotas sem colisão** (*ping-pong*), **24 semáforos funcionais**.
+- **Minimapa real 2048×2048 px** (`rbxassetid://123703650076138`) em `CanvasGroup`, **Mapa Interativo (`[TAB]`)**, **GPS A*** 100% conectado, **198/198 nomes reais de ruas**, **Celular RP (`[M]`)** com 5 abas, quiosques interativos (**Garagem Largo**, **Dogão**, **Prefeitura**) e `DataStoreService` com `pcall`.
 
 ## Controles
-- **PC**: `WASD` andar/dirigir • `Shift` correr • `Espaço` pular/frear • `E` entrar/sair do carro • `V` câmera 1ª/3ª pessoa • `H` buzina • `G` sirene GCM / Garagem • `M` Celular RP • `TAB` Mapa completo • `F` interagir (Dogão / Garagem / Prefeitura)
+- **PC**: `WASD` andar/dirigir • `Shift` correr / **Drift no carro** • `Espaço` pular/frear • `E` entrar/sair do carro • `V` câmera 1ª/3ª pessoa • `H` buzina • `G` sirene GCM / Garagem • `M` Celular RP • `TAB` Mapa completo • `F` interagir (Dogão / Garagem / Prefeitura)
 - **Mobile / Gamepad**: controles nativos do Roblox + toque no minimapa/botões
 
 ## Estrutura Rojo (v7)
 - `default.project.json` — Manifesto Rojo mapeando `src/`
-- `src/ReplicatedStorage/OsascoData.luau` — Minimapa 2048px, 198 ruas reais, grafo A*, 9 spawns no asfalto, rotas limpas, empregos e missões
-- `src/ServerScriptService/OsascoServer.server.luau` — Economia RP, clima dinâmico, veículos, saída limpa, anti-void, tráfego ping-pong, NPCs R15, semáforos, quiosques e DataStore
-- `src/StarterPlayer/StarterPlayerScripts/OsascoClient.client.luau` — HUD AAA, minimapa giratório 2048px, mapa `[TAB]`, GPS A* e Celular RP
+- `src/ReplicatedStorage/OsascoData.luau` — Minimapa 2048px, 198 ruas reais, grafo A*, spawns, rotas, empregos e missões
+- `src/ServerScriptService/OsascoServer.server.luau` — Economia RP, clima, física arcade GTA, saída limpa, anti-void, tráfego IA, NPCs R15, semáforos, quiosques e DataStore
+- `src/StarterPlayer/StarterPlayerScripts/OsascoClient.client.luau` — HUD AAA, câmera follow GTA, Drift `Shift`, minimapa giratório 2048px, mapa `[TAB]`, GPS A* e Celular RP
 - `data/osasco-map.json` — Dados reais pré-processados do OpenStreetMap
 
 ## Créditos & Assets

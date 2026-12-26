@@ -40,6 +40,15 @@ local fullMapOpen = false
 local activeTab = "empregos"
 
 -- Modern Audio API (safe pcall)
+local lastManualLook = 0
+local engineSound = nil
+UserInputService.InputChanged:Connect(function(inp)
+	if inp.UserInputType == Enum.UserInputType.MouseMovement and UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) then
+		lastManualLook = tick()
+	elseif inp.UserInputType == Enum.UserInputType.Touch then
+		lastManualLook = tick()
+	end
+end)
 local cityAudioPlayer = nil
 pcall(function()
 	local ap = Instance.new("AudioPlayer")
@@ -84,7 +93,7 @@ end
 -- === TOP-LEFT: FROSTED GLASS MISSION CARD ===
 local missionCard = Instance.new("Frame")
 missionCard.Size = UDim2.new(0, 304, 0, 92)
-missionCard.Position = UDim2.new(0, 18, 0, 18)
+missionCard.Position = UDim2.new(0, 18, 0, 68)
 missionCard.BackgroundColor3 = Color3.fromRGB(11, 16, 26)
 missionCard.BackgroundTransparency = 0.14
 missionCard.BorderSizePixel = 0
@@ -161,7 +170,7 @@ addCorner(mRewardChip, 5)
 -- === TOP-RIGHT: OBSIDIAN RP STATUS DOCK ===
 local topRight = Instance.new("Frame")
 topRight.Size = UDim2.new(0, 268, 0, 114)
-topRight.Position = UDim2.new(1, -286, 0, 18)
+topRight.Position = UDim2.new(1, -286, 0, 62)
 topRight.BackgroundTransparency = 1
 topRight.Parent = gui
 
@@ -586,8 +595,8 @@ vehNameLbl.TextColor3 = Color3.fromRGB(148, 163, 184)
 vehNameLbl.Parent = speedCard
 
 local keyBar = Instance.new("Frame")
-keyBar.Size = UDim2.new(0, 396, 0, 26)
-keyBar.Position = UDim2.new(1, -414, 1, -38)
+keyBar.Size = UDim2.new(0, 468, 0, 26)
+keyBar.Position = UDim2.new(1, -486, 1, -38)
 keyBar.BackgroundTransparency = 1
 keyBar.Parent = gui
 local kbLay = Instance.new("UIListLayout")
@@ -596,7 +605,7 @@ kbLay.HorizontalAlignment = Enum.HorizontalAlignment.Right
 kbLay.Padding = UDim.new(0, 6)
 kbLay.Parent = keyBar
 
-for _, kp in ipairs({{"E","Carro"},{"V","Câm"},{"H","Buzina"},{"G","Sirene"},{"M","Celular"},{"TAB","Mapa"}}) do
+for _, kp in ipairs({{"E","Carro"},{"Shift","Drift"},{"V","Câm"},{"H","Buzina"},{"G","Sirene"},{"M","Celular"},{"TAB","Mapa"}}) do
 	local chip = Instance.new("Frame")
 	chip.Size = UDim2.new(0, kp[1] == "TAB" and 68 or 58, 1, 0)
 	chip.BackgroundColor3 = Color3.fromRGB(11, 16, 26)
@@ -985,6 +994,12 @@ RPAction.OnClientEvent:Connect(function(action, payload)
 end)
 RPAction:FireServer("requestSync")
 
+UserInputService.InputEnded:Connect(function(inp)
+	if inp.KeyCode == Enum.KeyCode.LeftShift then
+		RPAction:FireServer("handbrake", false)
+	end
+end)
+
 -- Input handling
 UserInputService.InputBegan:Connect(function(inp, gpe)
 	if gpe then return end
@@ -999,6 +1014,12 @@ UserInputService.InputBegan:Connect(function(inp, gpe)
 	elseif inp.KeyCode == Enum.KeyCode.H then
 		HornEvent:FireServer()
 		if cityAudioPlayer then pcall(function() cityAudioPlayer:Play() end) end
+	elseif inp.KeyCode == Enum.KeyCode.LeftShift then
+		local ch = player.Character
+		local hum = ch and ch:FindFirstChildOfClass("Humanoid")
+		if hum and hum.SeatPart then
+			RPAction:FireServer("handbrake", true)
+		end
 	elseif inp.KeyCode == Enum.KeyCode.G then
 		local ch = player.Character
 		local hum = ch and ch:FindFirstChildOfClass("Humanoid")
@@ -1041,6 +1062,25 @@ RunService.RenderStepped:Connect(function(dt)
 	if not hrp or not hum then return end
 
 	local px, pz = hrp.Position.X, hrp.Position.Z
+	local seatNow = hum.SeatPart
+	if seatNow and seatNow:IsA("VehicleSeat") and not firstPerson then
+		local carNow = seatNow.Parent
+		local chNow = carNow and carNow:FindFirstChild("Chassis")
+		local spdNow = chNow and (chNow:GetAttribute("SpeedKmh") or 0) or 0
+		if spdNow > 8 and (tick() - lastManualLook) > 1.4 then
+			local cPos = camera.CFrame.Position
+			local carPos = chNow.Position
+			local carLook = chNow.CFrame.LookVector
+			local flatCarLook = Vector3.new(carLook.X, 0, carLook.Z)
+			if flatCarLook.Magnitude > 0.1 then
+				flatCarLook = flatCarLook.Unit
+				local camDist = math.clamp((cPos - carPos).Magnitude, 18, 34)
+				local desiredPos = carPos - flatCarLook * camDist + Vector3.new(0, math.clamp(cPos.Y - carPos.Y, 7, 13), 0)
+				local newPos = cPos:Lerp(desiredPos, math.min(1, dt * 3.8))
+				camera.CFrame = CFrame.lookAt(newPos, carPos + flatCarLook * 6 + Vector3.new(0, 2.2, 0))
+			end
+		end
+	end
 	local look = camera.CFrame.LookVector
 	local camYaw = math.atan2(-look.X, -look.Z)
 	local cosY, sinY = math.cos(camYaw), math.sin(camYaw)
@@ -1166,14 +1206,22 @@ RunService.RenderStepped:Connect(function(dt)
 			local maxKmh = 180
 			speedCard.Visible = true
 			spdVal.Text = tostring(kmh)
+			local drifting = chassis and (chassis:GetAttribute("Drifting") == true) or false
 			local gear = kmh == 0 and "N" or ("M" .. math.clamp(math.ceil(kmh / 32), 1, 5))
-			spdUnit.Text = "KM/H • " .. gear
+			spdUnit.Text = drifting and "DRIFT!" or ("KM/H • " .. gear)
+			spdUnit.TextColor3 = drifting and Color3.fromRGB(251, 191, 36) or Color3.fromRGB(56, 189, 248)
+			spdBarFill.BackgroundColor3 = drifting and Color3.fromRGB(251, 191, 36) or Color3.fromRGB(56, 189, 248)
+			if engineSound then
+				engineSound.Volume = 0.14
+				engineSound.PlaybackSpeed = 0.72 + math.clamp(kmh / 160, 0, 1) * 1.15
+			end
 			spdBarFill.Size = UDim2.new(math.clamp(kmh / maxKmh, 0, 1), 0, 1, 0)
 			vehNameLbl.Text = car and (car:GetAttribute("DisplayName") or car.Name) or "Veículo"
 			local targetFov = 70 + math.clamp(kmh / 180, 0, 1) * 14
 			camera.FieldOfView += (targetFov - camera.FieldOfView) * 0.25
 		else
 			speedCard.Visible = false
+			if engineSound then engineSound.Volume = 0 end
 			camera.FieldOfView += (70 - camera.FieldOfView) * 0.25
 		end
 
