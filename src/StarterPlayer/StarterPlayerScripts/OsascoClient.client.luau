@@ -50,9 +50,8 @@ local phoneOpen = false
 local fullMapOpen = false
 local activeTab = "empregos"
 
--- Modern Audio API (safe pcall)
+-- Full 6-Channel Audible Sound System (reliable standard Sound instances)
 local lastManualLook = 0
-local engineSound = nil
 UserInputService.InputChanged:Connect(function(inp)
 	if inp.UserInputType == Enum.UserInputType.MouseMovement and UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) then
 		lastManualLook = tick()
@@ -60,22 +59,37 @@ UserInputService.InputChanged:Connect(function(inp)
 		lastManualLook = tick()
 	end
 end)
-local cityAudioPlayer = nil
-pcall(function()
-	local ap = Instance.new("AudioPlayer")
-	ap.Name = "OsascoHornAudio"
-	ap.Asset = "rbxassetid://9112888010"
-	ap.Volume = 0.28
-	local outDev = Instance.new("AudioDeviceOutput")
-	outDev.Name = "OsascoAudioOut"
-	outDev.Parent = SoundService
-	local wire = Instance.new("Wire")
-	wire.SourceInstance = ap
-	wire.TargetInstance = outDev
-	wire.Parent = ap
-	ap.Parent = SoundService
-	cityAudioPlayer = ap
-end)
+
+local sfxGroup = SoundService:FindFirstChild("OsascoSFX")
+if not sfxGroup then
+	sfxGroup = Instance.new("SoundGroup")
+	sfxGroup.Name = "OsascoSFX"
+	sfxGroup.Volume = 1.0
+	sfxGroup.Parent = SoundService
+end
+
+local function makeSound(name, assetId, volume, looped)
+	local old = sfxGroup:FindFirstChild(name)
+	if old then old:Destroy() end
+	local snd = Instance.new("Sound")
+	snd.Name = name
+	snd.SoundId = assetId
+	snd.Volume = volume
+	snd.Looped = looped == true
+	snd.SoundGroup = sfxGroup
+	snd.Parent = sfxGroup
+	return snd
+end
+
+local cityAmbienceSound = makeSound("OsascoCityAmbience", "rbxassetid://9112822695", 0.22, true)
+local engineSound = makeSound("OsascoEngine", "rbxassetid://80317022777602", 0.0, true)
+local driftSound = makeSound("OsascoDrift", "rbxassetid://9119186275", 0.0, true)
+local hornSound = makeSound("OsascoHorn", "rbxassetid://127513531122725", 0.65, false)
+local chimeSound = makeSound("OsascoChime", "rbxassetid://70423542537419", 0.45, false)
+
+cityAmbienceSound:Play()
+engineSound:Play()
+driftSound:Play()
 
 -- ScreenGui
 local gui = Instance.new("ScreenGui")
@@ -677,6 +691,9 @@ local function showToast(title, body, kind)
 	if kind == "warn" then col = Color3.fromRGB(245, 158, 11)
 	elseif kind == "info" then col = Color3.fromRGB(56, 189, 248) end
 	toastStroke.Color = col
+	if kind == "success" and chimeSound then
+		pcall(function() chimeSound:Play() end)
+	end
 	TweenService:Create(toast, TweenInfo.new(0.26, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Position = UDim2.new(0.5, -168, 0, 114)}):Play()
 	task.delay(3.5, function()
 		if toastToken == myTok then
@@ -1045,7 +1062,7 @@ UserInputService.InputBegan:Connect(function(inp, gpe)
 		showToast("Câmera", firstPerson and "1ª Pessoa (ativada)" or "3ª Pessoa (ativada)", "info")
 	elseif inp.KeyCode == Enum.KeyCode.H then
 		HornEvent:FireServer()
-		if cityAudioPlayer then pcall(function() cityAudioPlayer:Play() end) end
+		if hornSound then pcall(function() hornSound:Play() end) end
 	elseif inp.KeyCode == Enum.KeyCode.LeftShift then
 		local ch = player.Character
 		local hum = ch and ch:FindFirstChildOfClass("Humanoid")
@@ -1244,8 +1261,12 @@ RunService.RenderStepped:Connect(function(dt)
 			spdUnit.TextColor3 = drifting and Color3.fromRGB(251, 191, 36) or Color3.fromRGB(56, 189, 248)
 			spdBarFill.BackgroundColor3 = drifting and Color3.fromRGB(251, 191, 36) or Color3.fromRGB(56, 189, 248)
 			if engineSound then
-				engineSound.Volume = 0.14
-				engineSound.PlaybackSpeed = 0.72 + math.clamp(kmh / 160, 0, 1) * 1.15
+				engineSound.Volume = 0.18 + math.clamp(kmh / 95, 0, 1) * 0.22
+				engineSound.PlaybackSpeed = 0.72 + math.clamp(kmh / 95, 0, 1) * 1.05
+			end
+			if driftSound then
+				local targetDriftVol = drifting and 0.32 or 0
+				driftSound.Volume += (targetDriftVol - driftSound.Volume) * 0.25
 			end
 			spdBarFill.Size = UDim2.new(math.clamp(kmh / maxKmh, 0, 1), 0, 1, 0)
 			vehNameLbl.Text = car and (car:GetAttribute("DisplayName") or car.Name) or "Veículo"
@@ -1254,6 +1275,7 @@ RunService.RenderStepped:Connect(function(dt)
 		else
 			speedCard.Visible = false
 			if engineSound then engineSound.Volume = 0 end
+			if driftSound then driftSound.Volume = 0 end
 			camera.FieldOfView += (70 - camera.FieldOfView) * 0.25
 		end
 

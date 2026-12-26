@@ -336,13 +336,25 @@ local function spawnDrivableVehicle(tplName, x, z, yawRad, ownerPlayer)
 		local plR = Instance.new("PointLight"); plR.Color = sirenR.Color; plR.Range = 36; plR.Brightness = 0; plR.Parent = sirenR
 	end
 
-	-- Horn Sound (modern safe AudioPlayer + AudioEmitter fallback to Sound)
+	-- 3D Car Horn Sound (verified Creator Store SFX)
 	local hornEmitter = Instance.new("Sound")
 	hornEmitter.Name = "HornSound"
-	hornEmitter.SoundId = "rbxassetid://9112888010"
-	hornEmitter.Volume = 0.65
-	hornEmitter.RollOffMaxDistance = 120
+	hornEmitter.SoundId = "rbxassetid://127513531122725"
+	hornEmitter.Volume = 0.70
+	hornEmitter.RollOffMaxDistance = 140
 	hornEmitter.Parent = chassis
+
+	-- 3D GCM Police Siren Loop
+	local sirenSound = nil
+	if isGCM then
+		sirenSound = Instance.new("Sound")
+		sirenSound.Name = "SirenSound"
+		sirenSound.SoundId = "rbxassetid://9117810961"
+		sirenSound.Looped = true
+		sirenSound.Volume = 0.55
+		sirenSound.RollOffMaxDistance = 180
+		sirenSound.Parent = chassis
+	end
 
 	-- ProximityPrompt to enter
 	local prompt = Instance.new("ProximityPrompt")
@@ -392,6 +404,7 @@ local function spawnDrivableVehicle(tplName, x, z, yawRad, ownerPlayer)
 		headLights = headLights,
 		sirenL = sirenL,
 		sirenR = sirenR,
+		sirenSound = sirenSound,
 		horn = hornEmitter,
 		prompt = prompt,
 	}
@@ -1071,6 +1084,9 @@ RPAction.OnServerEvent:Connect(function(plr, action, arg)
 				if v.seat == seat and v.sirenL then
 					local on = not v.model:GetAttribute("SirenOn")
 					v.model:SetAttribute("SirenOn", on)
+					if v.sirenSound then
+						if on then v.sirenSound:Play() else v.sirenSound:Stop() end
+					end
 					notify(plr, "Sirene GCM", on and "Ligada!" or "Desligada.", "info")
 					break
 				end
@@ -1262,6 +1278,9 @@ RunService.Heartbeat:Connect(function(dt)
 				v.model:SetAttribute("Handbrake", false)
 				v.chassis:SetAttribute("Drifting", false)
 				v.chassis:SetAttribute("SpeedKmh", 0)
+				if v.sirenSound and v.sirenSound.IsPlaying and not v.model:GetAttribute("SirenOn") then
+					v.sirenSound:Stop()
+				end
 			end
 			-- Siren glow
 			if v.sirenL and v.sirenR then
