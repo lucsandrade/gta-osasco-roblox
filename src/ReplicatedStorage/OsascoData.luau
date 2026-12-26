@@ -17,13 +17,13 @@ OsascoData.Landmarks = {
 }
 
 OsascoData.VehiclesCatalog = {
-	{id="VW_Gol",name="VW Gol Mi 1997",price=0,maxSpeed=86,accel=1.0,role="Cidadão"},
-	{id="Fiat_Palio",name="Fiat Palio Weekend",price=350,maxSpeed=92,accel=1.05,role="Entregador"},
-	{id="Fiat_Strada",name="Fiat Strada Nova",price=700,maxSpeed=96,accel=1.1,role="Entregador"},
-	{id="Sedan_Urbano",name="Sedan Executivo",price=950,maxSpeed=108,accel=1.2,role="Empresário"},
-	{id="Sedan_Taxi",name="Táxi Osasco",price=0,maxSpeed=98,accel=1.12,role="Taxista"},
-	{id="Viatura_GCM",name="Viatura GCM Osasco",price=0,maxSpeed=116,accel=1.3,role="GCM"},
-	{id="Onibus_Osasco",name="Ônibus Linha 001",price=0,maxSpeed=72,accel=0.82,role="Motorista"},
+	{id="VW_Gol",name="VW Gol Mi 1997",price=0,maxSpeed=54,accel=1.0,role="Cidadão"},
+	{id="Fiat_Palio",name="Fiat Palio Weekend",price=350,maxSpeed=58,accel=1.05,role="Entregador"},
+	{id="Fiat_Strada",name="Fiat Strada Nova",price=700,maxSpeed=61,accel=1.1,role="Entregador"},
+	{id="Sedan_Urbano",name="Sedan Executivo",price=950,maxSpeed=68,accel=1.2,role="Empresário"},
+	{id="Sedan_Taxi",name="Táxi Osasco",price=0,maxSpeed=62,accel=1.12,role="Taxista"},
+	{id="Viatura_GCM",name="Viatura GCM Osasco",price=0,maxSpeed=74,accel=1.3,role="GCM"},
+	{id="Onibus_Osasco",name="Ônibus Linha 001",price=0,maxSpeed=46,accel=0.82,role="Motorista"},
 }
 
 OsascoData.Jobs = {

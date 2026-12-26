@@ -782,7 +782,7 @@ if useGraphTraffic then
 			c:PivotTo(CFrame.new(sx, AI_Y, sz) * CFrame.Angles(0, yaw, 0))
 			c.Parent = TrafficFolder
 
-			local baseSpd = (tplName == "Onibus_Osasco") and 24 or (34 + (i % 5) * 4)
+			local baseSpd = (tplName == "Onibus_Osasco") and 20 or (24 + (i % 5) * 2.5)
 			table.insert(aiCars, {
 				model = c,
 				useGraph = true,
@@ -1107,17 +1107,17 @@ RunService.Heartbeat:Connect(function(dt)
 				local throttle = v.seat.ThrottleFloat
 				local steer = v.seat.SteerFloat
 				local handbrake = (v.model:GetAttribute("Handbrake") == true)
-				local maxRev = -v.maxSpeed * 0.42
+				local maxRev = -v.maxSpeed * 0.38
 				local target = (throttle >= 0) and (throttle * v.maxSpeed) or (throttle * math.abs(maxRev))
 				local braking = (throttle < 0 and v.speed > 2) or (throttle > 0 and v.speed < -2) or handbrake
-				local rate = 22
+				local rate = 18
 				if handbrake then
 					target = 0
 					rate = 36
 				elseif braking then
-					rate = 112
+					rate = 90
 				elseif throttle ~= 0 then
-					rate = 56 * v.accel
+					rate = 32 * v.accel
 				end
 				local prevSpeed = v.speed
 				if v.speed < target then
@@ -1130,7 +1130,7 @@ RunService.Heartbeat:Connect(function(dt)
 				-- Speed-sensitive GTA arcade steering (+45% drift agility on Shift!)
 				if math.abs(v.speed) > 1.2 then
 					local dirSign = (v.speed >= 0) and 1 or -1
-					local turnRate = 2.35 - 0.90 * speedRatio
+					local turnRate = 2.15 - 0.70 * speedRatio
 					if handbrake then turnRate *= 1.45 end
 					local lowFactor = math.clamp(math.abs(v.speed) / 18, 0.45, 1.0)
 					v.yaw -= steer * dirSign * turnRate * lowFactor * dt
@@ -1149,7 +1149,7 @@ RunService.Heartbeat:Connect(function(dt)
 				v.roll = (v.roll or 0) + (targetRoll - (v.roll or 0)) * math.min(1, dt * 9)
 				v.pitch = (v.pitch or 0) + (targetPitch - (v.pitch or 0)) * math.min(1, dt * 8)
 				v.ao.CFrame = CFrame.Angles(0, v.yaw, 0) * CFrame.Angles(v.pitch, 0, v.roll)
-				v.chassis:SetAttribute("SpeedKmh", math.floor(math.abs(v.speed) * 1.85))
+				v.chassis:SetAttribute("SpeedKmh", math.floor(math.abs(v.speed) * 1.45))
 				v.chassis:SetAttribute("Drifting", handbrake and math.abs(v.speed) > 16)
 				for _, bl in ipairs(v.brakeLamps) do
 					bl.Color = braking and Color3.fromRGB(255, 36, 36) or Color3.fromRGB(150, 22, 22)
