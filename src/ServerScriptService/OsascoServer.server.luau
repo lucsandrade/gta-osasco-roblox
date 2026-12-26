@@ -295,7 +295,7 @@ local function spawnDrivableVehicle(tplName, x, z, yawRad, ownerPlayer)
 		tl.Material = Enum.Material.Neon
 		tl.Color = Color3.fromRGB(160, 20, 20)
 		tl.CanCollide = false; tl.Massless = true
-		tl.CFrame = spawnCF * CFrame.new(side * lightX, 0.25, tailZ)
+		tl.Transparency = 0.35; tl.CFrame = spawnCF * CFrame.new(side * lightX, 0.85, tailZ - 0.15)
 		tl.Parent = car
 		local wt = Instance.new("WeldConstraint"); wt.Part0 = chassis; wt.Part1 = tl; wt.Parent = tl
 		table.insert(brakeLamps, tl)
@@ -481,7 +481,7 @@ local function applyNightLights(isNight)
 				w.Color = Color3.fromRGB(255, 224, 152)
 			else
 				w.Material = Enum.Material.Glass
-				w.Color = Color3.fromRGB(54, 72, 92)
+				w.Material = Enum.Material.SmoothPlastic; w.Color = Color3.fromRGB(44, 52, 64)
 			end
 		end
 	end
@@ -779,8 +779,36 @@ RPAction.OnServerEvent:Connect(function(plr, action, arg)
 			end
 		end
 	elseif action == "setClock" and type(arg) == "number" then
-		Lighting.ClockTime = math.clamp(arg, 0, 23.9)
-		applyNightLights(Lighting.ClockTime >= 18.0 or Lighting.ClockTime <= 6.2)
+		local t = math.clamp(arg, 0, 23.9)
+		Lighting.ClockTime = t
+		local atm = Lighting:FindFirstChildOfClass("Atmosphere")
+		local cc = Lighting:FindFirstChildOfClass("ColorCorrectionEffect")
+		if t >= 19.0 or t <= 5.5 then
+			Lighting.Brightness = 0.85
+			Lighting.Ambient = Color3.fromRGB(28, 34, 48)
+			Lighting.OutdoorAmbient = Color3.fromRGB(40, 50, 74)
+			if atm then atm.Density = 0.16; atm.Color = Color3.fromRGB(28, 42, 72); atm.Decay = Color3.fromRGB(16, 24, 46); atm.Haze = 0.4 end
+			if cc then cc.TintColor = Color3.fromRGB(235, 242, 255); cc.Contrast = 0.12; cc.Saturation = 0.08 end
+		elseif t >= 16.5 then
+			Lighting.Brightness = 2.1
+			Lighting.Ambient = Color3.fromRGB(78, 66, 62)
+			Lighting.OutdoorAmbient = Color3.fromRGB(138, 108, 92)
+			if atm then atm.Density = 0.18; atm.Color = Color3.fromRGB(242, 186, 138); atm.Decay = Color3.fromRGB(210, 120, 78); atm.Haze = 0.8 end
+			if cc then cc.TintColor = Color3.fromRGB(255, 244, 228); cc.Contrast = 0.12; cc.Saturation = 0.18 end
+		elseif t <= 10.5 then
+			Lighting.Brightness = 2.4
+			Lighting.Ambient = Color3.fromRGB(76, 86, 100)
+			Lighting.OutdoorAmbient = Color3.fromRGB(134, 150, 174)
+			if atm then atm.Density = 0.12; atm.Color = Color3.fromRGB(210, 232, 255); atm.Decay = Color3.fromRGB(142, 182, 234); atm.Haze = 0.35 end
+			if cc then cc.TintColor = Color3.fromRGB(255, 255, 255); cc.Contrast = 0.09; cc.Saturation = 0.14 end
+		else
+			Lighting.Brightness = 2.65
+			Lighting.Ambient = Color3.fromRGB(68, 76, 90)
+			Lighting.OutdoorAmbient = Color3.fromRGB(122, 136, 158)
+			if atm then atm.Density = 0.11; atm.Color = Color3.fromRGB(205, 228, 255); atm.Decay = Color3.fromRGB(130, 175, 232); atm.Haze = 0.35 end
+			if cc then cc.TintColor = Color3.fromRGB(255, 255, 255); cc.Contrast = 0.11; cc.Saturation = 0.16 end
+		end
+		applyNightLights(t >= 18.0 or t <= 6.2)
 	end
 end)
 
@@ -803,7 +831,7 @@ RunService.Heartbeat:Connect(function(dt)
 	clockAccum += dt
 	if clockAccum >= 1.0 then
 		clockAccum = 0
-		Lighting.ClockTime = (Lighting.ClockTime + 0.008) % 24
+		Lighting.ClockTime = (Lighting.ClockTime + 0.002) % 24
 		applyNightLights(Lighting.ClockTime >= 18.0 or Lighting.ClockTime <= 6.2)
 	end
 

@@ -8,44 +8,40 @@ Ambas as versões compartilham o mesmo traçado real de **Osasco (SP)** extraíd
 - **Nome**: `GTA-Osasco-Roblox`
 - **Place ID**: `114271223033466`
 - **Universe ID**: `10794797128`
-- **Versão salva na nuvem**: **v18** (TeamCreate)
+- **Versão salva na nuvem**: **v22** (TeamCreate)
 
-## Principais Recursos Full HD (estilo GTA San Andreas RP)
-- **Mapa 100% real do OpenStreetMap (escala 3 studs/metro)**:
-  - **2.909 segmentos de ruas reais**, 160 faixas de pedestre, 550 segmentos de trilhos/plataformas da **CPTM (Linhas 8 e 9)** e **24 semáforos funcionais** com ciclo sincronizado
-  - **1.843 prédios** orientados via *Minimum-Area OBB* (sem invadir o Largo ou a Estação!), **871 vitrines reflexivas** (`Glass` / `NightWindow`), **175 letreiros comerciais** frente e verso (`SUA LOJA AQUI`, `CARREFOUR`, `CASAS BAHIA`, `CAEDU`, `DROGARIA SÃO PAULO`, `START VEÍCULOS`, `BELLA VITA`, `SEU MÁRIO BARBEARIA`, etc.)
-  - **5.615 texturas HD reais** (Image Asset IDs resolvidos dos Decals originais: fachada multi-andar, torre de vidro, asfalto realista e pedra portuguesa do Calçadão)
+## Principais Recursos Full HD (v22)
+- **Minimapa real 2048×2048 px + Mapa Interativo (`[TAB]`)**:
+  - Imagem vetorial de alta definição gerada a partir do `osasco-map.json` real (`rbxassetid://123703650076138`) com **todas as 880 ruas reais**, **1.850 prédios**, **64 parques** e **linha férrea CPTM L8/L9**!
+  - **Minimapa circular giratório** em `CanvasGroup` (recorte perfeito!), bússola `N`, **7 blips dos marcos**, barra dupla **Vida + Stamina** e **rota GPS dourada/azul calculada via A*** em um grafo 100% conectado (**470 nós** ligando todos os marcos pelas ruas reais!).
+  - **Mapa interativo em tela cheia (`[TAB]` ou clique no minimapa)**: clique em qualquer marco ou em qualquer rua para traçar a rota GPS na hora!
+- **Ambientação Dia Claro Brasileiro (zero "amarelão")**:
+  - Céu azul limpo com nuvens volumétricas brancas, `ClockTime = 13.8`, latitude real de Osasco (`-23.53°`), `TintColor` neutro `(255,255,255)`, asfalto escuro contrastado, parques verde vivo e **diversidade arquitetônica** nos **1.843 prédios** (**1.729** comerciais/residenciais com paleta variada + **114** torres espelhadas de vidro).
+  - **198/198 nomes reais de ruas** do OpenStreetMap na pílula de localização (sem *"Rua Local"*).
+  - Seletor dinâmico de clima no **Celular RP**: *Dia Claro*, *Manhã Clara*, *Pôr do Sol SA* e *Noite em Osasco* (acendendo faróis e **871 vitrines**).
 - **Marcos icônicos de Osasco**:
-  - Largo de Osasco (arco do Calçadão, chafariz de mármore em 2 níveis com jato d'água, **Barraca do Dogão de Osasco**, **Garagem & Celular RP** dupla-face, banca de jornal e palmeiras em canteiros circulares)
-  - Estação Osasco CPTM (L8/L9), Catedral de Santo Antônio, Prefeitura de Osasco e Shopping União
-- **7 veículos 3D dirigíveis** (Creator Store gratuitos, sanitizados e alinhados a `-Z`):
-  - `VW Gol Mi 1997`, `Fiat Palio Weekend`, `Fiat Strada Nova`, `Sedan Executivo`, `Táxi Osasco`, `Viatura GCM Osasco` (com sirene `G`!) e `Ônibus Linha 001`
-  - 9 spawns verificados sem sobreposição, faróis automáticos à noite, luzes de freio, buzina (`H`), `ProximityPrompt` (`E`) e física estável sem capotar
-- **Cidade viva (Zero Lag)**:
-  - **32 pedestres R15 animados** caminhando pelas calçadas (com animação oficial `507777826` e cabelos/bonés variados)
-  - **12 carros de tráfego IA** circulando pelas avenidas reais e **parando no sinal vermelho**
-  - Ciclo **Dia / Pôr do Sol GTA SA / Noite** ligando faróis e iluminando as 871 vitrines
-- **HUD GTA San Andreas & Minimapa Circular Real**:
-  - **Minimapa circular giratório** em `CanvasGroup` (recorte perfeito!) desenhando ruas reais do OSM, parques verdes, linha férrea CPTM, blips dos 7 marcos, bússola `N` e **rota GPS dourada calculada via A***!
-  - Pílula de rua/bairro atual, velocímetro `KM/H` dinâmico, cartão de missão, marcador 3D pulsante e áudio moderno via `AudioPlayer → Wire → AudioDeviceOutput`
-- **Sistemas RP completos**:
-  - **Celular RP / Garagem (`[M]` / `[G]`)**: 6 empregos (`Cidadão`, `Entregador`, `Taxista`, `Motorista`, `GCM`, `Empresário`) com salário automático a cada 60s, compra/entrega de carros, GPS para os 7 marcos, seletor de missões e troca de clima (*Manhã / Pôr do Sol SA / Noite*)
-  - **6 missões osasquenses** + descoberta de 7 marcos (+R$ 50 cada) + **Dogão de Osasco** consumível (+45 vida)
-  - `leaderstats` (`Dinheiro`, `Profissão`, `Missões`), nametags RP sobre a cabeça e persistência `DataStoreService` protegida com `pcall`
+  - Largo de Osasco (arco do Calçadão, chafariz de mármore em 2 níveis com água, **Barraca do Dogão**, **Garagem & Celular RP** dupla-face, banca de jornal e palmeiras em canteiros)
+  - Estação Osasco CPTM (L8/L9), **Catedral de Santo Antônio** (cúpula e cruz dourada iluminada), Prefeitura de Osasco e **Shopping União** (átrio de vidro e letreiro).
+- **HUD AAA GTA RP**:
+  - Cartão de missão em vidro fosco com barra dourada, chips de distância e recompensa; dock superior direito (`R$`, relógio, profissão, `[TAB] Mapa`, `[M] Celular RP`); **velocímetro digital `KM/H`** com marcha e barra de velocidade; barra de atalhos em estilo *keycap*; **Celular RP** animado com 5 abas (*Jobs*, *Garagem*, *GPS*, *Missões*, *Clima*).
+- **Veículos, Trânsito & NPCs**:
+  - **7 veículos 3D dirigíveis** (`VW Gol Mi 1997`, `Fiat Palio Weekend`, `Fiat Strada Nova`, `Sedan Executivo`, `Táxi Osasco`, `Viatura GCM Osasco` com sirene `G`, `Ônibus Linha 001`) com 9 spawns sem colisão.
+  - **32 pedestres R15 animados** + **12 carros de tráfego IA** obedecendo aos **24 semáforos funcionais**.
+  - `leaderstats`, nametags RP, salário automático (60s), **Dogão consumível** (`[F]`), `AudioPlayer → Wire → AudioDeviceOutput` e `DataStoreService` protegido com `pcall`.
 
 ## Controles
-- **PC**: `WASD` andar/dirigir • `Shift` correr • `Espaço` pular/frear • `E` entrar/sair do carro • `V` câmera 1ª/3ª pessoa • `H` buzina • `G` sirene GCM (no carro) ou Garagem (a pé) • `M` Celular RP • `F` comprar Dogão
-- **Mobile / Gamepad**: controles nativos do Roblox + botões de toque
+- **PC**: `WASD` andar/dirigir • `Shift` correr • `Espaço` pular/frear • `E` entrar/sair do carro • `V` câmera 1ª/3ª pessoa • `H` buzina • `G` sirene GCM / Garagem • `M` Celular RP • `TAB` Mapa completo • `F` comprar Dogão
+- **Mobile / Gamepad**: controles nativos do Roblox + toque no minimapa/botões
 
 ## Estrutura Rojo (v7)
 - `default.project.json` — Manifesto Rojo mapeando `src/`
-- `src/ReplicatedStorage/OsascoData.luau` — Dados reais do OSM, minimapa, grafo A*, veículos, empregos e missões
-- `src/ServerScriptService/OsascoServer.server.luau` — Economia RP, veículos, IA de trânsito, NPCs R15, semáforos, ciclo dia/noite e DataStore
-- `src/StarterPlayer/StarterPlayerScripts/OsascoClient.client.luau` — HUD GTA SA, minimapa circular giratório (`CanvasGroup`), GPS A*, Celular RP e áudio moderno
+- `src/ReplicatedStorage/OsascoData.luau` — Asset ID do minimapa 2048px, 198 ruas reais, grafo A* conectado, veículos, empregos e missões
+- `src/ServerScriptService/OsascoServer.server.luau` — Economia RP, clima dinâmico, veículos, IA de trânsito, NPCs R15, semáforos e DataStore
+- `src/StarterPlayer/StarterPlayerScripts/OsascoClient.client.luau` — HUD AAA, minimapa giratório 2048px, mapa interativo `[TAB]`, GPS A* e Celular RP
 - `data/osasco-map.json` — Dados reais pré-processados do OpenStreetMap
 
-## Créditos & Assets Gratuitos (Creator Store / OpenStreetMap)
+## Créditos & Assets
 - Dados geográficos reais: **© OpenStreetMap contributors** (ODbL)
-- **Sky**: Sunset Sky 2 (`15502909197`)
+- **Minimapa Real 2048×2048 px**: `rbxassetid://123703650076138` (gerado a partir do OpenStreetMap de Osasco)
 - **Texturas HD (Image IDs)**: Fachada (`14844635151`), Torre de Vidro (`1020167485`), Asfalto (`267978269`), Calçadão (`10164445177`)
 - **Veículos & Props**: Modelos gratuitos da Roblox Creator Store (sanitizados e sem scripts de terceiros)
