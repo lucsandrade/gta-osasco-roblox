@@ -1,281 +1,927 @@
+-- OsascoServer (Full HD GTA Osasco RP)
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerStorage = game:GetService("ServerStorage")
 local RunService = game:GetService("RunService")
 local Lighting = game:GetService("Lighting")
-local CollectionService = game:GetService("CollectionService")
-local Workspace = game:GetService("Workspace")
-local Debris = game:GetService("Debris")
+local DataStoreService = game:GetService("DataStoreService")
 
 local OsascoData = require(ReplicatedStorage:WaitForChild("OsascoData"))
-local Remotes = ReplicatedStorage:WaitForChild("Remotes")
-local MissionEvent = Remotes:WaitForChild("MissionEvent")
-local SpawnCarEvent = Remotes:WaitForChild("SpawnCar")
-local HornEvent = Remotes:WaitForChild("HornEvent")
-local vehiclesFolder = Workspace:WaitForChild("OsascoWorld"):WaitForChild("Vehicles")
+local AssetTemplates = ServerStorage:WaitForChild("AssetTemplates")
+local VehTemplates = AssetTemplates:WaitForChild("Vehicles")
+local OsascoWorld = workspace:WaitForChild("OsascoWorld")
+local VehiclesFolder = OsascoWorld:FindFirstChild("Vehicles") or Instance.new("Folder", OsascoWorld)
+VehiclesFolder.Name = "Vehicles"
+local NPCFolder = OsascoWorld:FindFirstChild("NPCs") or Instance.new("Folder", OsascoWorld)
+NPCFolder.Name = "NPCs"
+local TrafficFolder = OsascoWorld:FindFirstChild("Traffic") or Instance.new("Folder", OsascoWorld)
+TrafficFolder.Name = "Traffic"
 
-local activeCars, playerState, spawnCooldown = {}, {}, {}
+-- Ensure Remotes
+local Remotes = ReplicatedStorage:FindFirstChild("Remotes") or Instance.new("Folder", ReplicatedStorage)
+Remotes.Name = "Remotes"
+local function getRemote(name)
+	local r = Remotes:FindFirstChild(name)
+	if not r then
+		r = Instance.new("RemoteEvent")
+		r.Name = name
+		r.Parent = Remotes
+	end
+	return r
+end
+local MissionEvent = getRemote("MissionEvent")
+local SpawnCarEvent = getRemote("SpawnCar")
+local HornEvent = getRemote("HornEvent")
+local RPAction = getRemote("RPAction")
+local NotifyEvent = getRemote("Notify")
 
-local function createVehicle(kind, cf, color, ownerName)
-	local isBus = (kind == "bus")
-	local isPickup = (kind == "pickup")
-	local isHatch = (kind == "hatch")
-	local width = isBus and 7.6 or (isPickup and 6.2 or 5.8)
-	local length = isBus and 26 or (isPickup and 15 or (isHatch and 12.6 or 14.2))
-	local bodyH = isBus and 6.5 or 2.1
+local function notify(player, title, text, kind)
+	if player and player.Parent then
+		NotifyEvent:FireClient(player, title, text, kind or "info")
+	end
+end
 
-	local m = Instance.new("Model")
-	m.Name = isBus and "OnibusOsasco" or ("Carro_" .. kind)
-	if ownerName then m:SetAttribute("Owner", ownerName) end
+-- Safe DataStore
+local store = nil
+pcall(function() store = DataStoreService:GetDataStore("GTAOsascoRP_v2") end)
 
+local playerData = {}
+local playerCars = {}
+
+local function getCatalogEntry(tplName)
+	for _, c in ipairs(OsascoData.VehiclesCatalog) do
+		if c.id == tplName then return c end
+	end
+	return OsascoData.VehiclesCatalog[1]
+end
+
+local function getJobEntry(jobId)
+	for _, j in ipairs(OsascoData.Jobs) do
+		if j.id == jobId then return j end
+	end
+	return OsascoData.Jobs[1]
+end
+
+local function isOwned(data, carId)
+	local entry = getCatalogEntry(carId)
+	if entry.price == 0 then return true end
+	return data.ownedCars[carId] == true
+end
+
+local function savePlayer(player)
+	local data = playerData[player]
+	if not data or not store then return end
+	local ownedList = {}
+	for k, v in pairs(data.ownedCars) do
+		if v then table.insert(ownedList, k) end
+	end
+	local discList = {}
+	for k, v in pairs(data.discovered) do
+		if v then table.insert(discList, k) end
+	end
+	pcall(function()
+		store:SetAsync("p_" .. player.UserId, {
+			money = data.money,
+			job = data.job,
+			missions = data.missions,
+			ownedCars = ownedList,
+			discovered = discList,
+		})
+	end)
+end
+
+-- Overhead RP Nametag
+local function applyNametag(player, char)
+	local head = char:WaitForChild("Head", 5)
+	if not head then return end
+	local old = head:FindFirstChild("RPNametag")
+	if old then old:Destroy() end
+	local data = playerData[player]
+	local job = getJobEntry(data and data.job or "Cidadão")
+
+	local bb = Instance.new("BillboardGui")
+	bb.Name = "RPNametag"
+	bb.Size = UDim2.new(0, 180, 0, 44)
+	bb.StudsOffset = Vector3.new(0, 2.7, 0)
+	bb.AlwaysOnTop = false
+	bb.MaxDistance = 85
+	bb.Parent = head
+
+	local nameLbl = Instance.new("TextLabel")
+	nameLbl.Size = UDim2.new(1, 0, 0.54, 0)
+	nameLbl.BackgroundTransparency = 1
+	nameLbl.Text = player.DisplayName
+	nameLbl.Font = Enum.Font.GothamBold
+	nameLbl.TextSize = 15
+	nameLbl.TextColor3 = Color3.new(1, 1, 1)
+	nameLbl.TextStrokeTransparency = 0.35
+	nameLbl.Parent = bb
+
+	local badge = Instance.new("TextLabel")
+	badge.Size = UDim2.new(0.84, 0, 0.42, 0)
+	badge.Position = UDim2.new(0.08, 0, 0.54, 0)
+	badge.BackgroundColor3 = Color3.fromRGB(job.color[1], job.color[2], job.color[3])
+	badge.BackgroundTransparency = 0.15
+	badge.Text = job.id
+	badge.Font = Enum.Font.GothamBlack
+	badge.TextSize = 11
+	badge.TextColor3 = Color3.fromRGB(15, 23, 42)
+	badge.Parent = bb
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(1, 0)
+	corner.Parent = badge
+end
+
+local function syncStats(player)
+	local data = playerData[player]
+	if not data then return end
+	local ls = player:FindFirstChild("leaderstats")
+	if ls then
+		if ls:FindFirstChild("Dinheiro") then ls.Dinheiro.Value = data.money end
+		if ls:FindFirstChild("Profissão") then ls["Profissão"].Value = data.job end
+		if ls:FindFirstChild("Missões") then ls["Missões"].Value = data.missions end
+	end
+	if player.Character then applyNametag(player, player.Character) end
+	local ownedList = {}
+	for _, c in ipairs(OsascoData.VehiclesCatalog) do
+		if isOwned(data, c.id) then table.insert(ownedList, c.id) end
+	end
+	RPAction:FireClient(player, "stateSync", {
+		money = data.money,
+		job = data.job,
+		missions = data.missions,
+		ownedCars = ownedList,
+		discovered = data.discovered,
+	})
+end
+
+-- Helper: clone visual template anchored or welded
+local function getTemplateDims(tplName)
+	local tpl = VehTemplates:FindFirstChild(tplName)
+	if not tpl then return Vector3.new(6.8, 5.4, 15.2) end
+	local minX, maxX, minY, maxY, minZ, maxZ = math.huge, -math.huge, math.huge, -math.huge, math.huge, -math.huge
+	for _, d in ipairs(tpl:GetDescendants()) do
+		if d:IsA("BasePart") then
+			minX = math.min(minX, d.Position.X - d.Size.X/2)
+			maxX = math.max(maxX, d.Position.X + d.Size.X/2)
+			minY = math.min(minY, d.Position.Y - d.Size.Y/2)
+			maxY = math.max(maxY, d.Position.Y + d.Size.Y/2)
+			minZ = math.min(minZ, d.Position.Z - d.Size.Z/2)
+			maxZ = math.max(maxZ, d.Position.Z + d.Size.Z/2)
+		end
+	end
+	return Vector3.new(math.max(4, maxX-minX), math.max(3, maxY-minY), math.max(10, maxZ-minZ))
+end
+
+-- Spawn Full HD Drivable Vehicle
+local activeVehicles = {}
+local nightLightsList = {}
+
+local function spawnDrivableVehicle(tplName, x, z, yawRad, ownerPlayer)
+	local tpl = VehTemplates:FindFirstChild(tplName)
+	if not tpl then tpl = VehTemplates:FindFirstChild("VW_Gol") end
+	if not tpl then return nil end
+
+	local cat = getCatalogEntry(tplName)
+	local dims = getTemplateDims(tpl.Name)
+	local isBus = (tpl.Name == "Onibus_Osasco")
+	local isGCM = (tpl.Name == "Viatura_GCM")
+
+	local car = Instance.new("Model")
+	car.Name = tpl.Name
+	car:SetAttribute("VehicleId", tpl.Name)
+	car:SetAttribute("DisplayName", cat.name)
+	car:SetAttribute("OwnerUserId", ownerPlayer and ownerPlayer.UserId or 0)
+	car:SetAttribute("SirenOn", false)
+
+	local chassisH = isBus and 4.2 or 2.6
 	local chassis = Instance.new("Part")
 	chassis.Name = "Chassis"
-	chassis.Size = Vector3.new(width, bodyH, length)
-	chassis.CFrame = cf + Vector3.new(0, isBus and 4.2 or 2.0, 0)
-	chassis.Color = color
-	chassis.Material = Enum.Material.SmoothPlastic
-	chassis.Reflectance = isBus and 0.08 or 0.16
-	chassis.TopSurface = Enum.SurfaceType.Smooth
-	chassis.CustomPhysicalProperties = PhysicalProperties.new(1.5, 0.3, 0.1, 1, 1)
-	chassis.Parent = m
-	m.PrimaryPart = chassis
+	chassis.Size = Vector3.new(math.clamp(dims.X * 0.85, 5.2, 9.5), chassisH, math.clamp(dims.Z * 0.85, 11.5, 29.0))
+	chassis.Transparency = 1
+	chassis.CanCollide = true
+	chassis.Anchored = false
+	chassis.CustomPhysicalProperties = PhysicalProperties.new(isBus and 4.5 or 2.0, 0.25, 0.0, 1.0, 1.0)
+	local spawnCF = CFrame.new(x, chassisH / 2 + 0.5, z) * CFrame.Angles(0, yawRad, 0)
+	chassis.CFrame = spawnCF
+	chassis.Parent = car
+	car.PrimaryPart = chassis
 
-	local function wp(name, size, offset, mat, col, trans)
-		local p = Instance.new("Part")
-		p.Name = name
-		p.Size = size
-		p.CFrame = chassis.CFrame * offset
-		p.Material = mat
-		p.Color = col
-		p.Transparency = trans or 0
-		p.Massless = true
-		p.CanCollide = false
-		p.Parent = m
-		local w = Instance.new("WeldConstraint")
-		w.Part0 = chassis
-		w.Part1 = p
-		w.Parent = p
-		return p
-	end
-
-	if isBus then
-		wp("StripeBlue", Vector3.new(width + 0.12, 1.5, length + 0.1), CFrame.new(0, -1.6, 0), Enum.Material.SmoothPlastic, Color3.fromRGB(2, 132, 199))
-		wp("StripeTeal", Vector3.new(width + 0.14, 0.6, length + 0.12), CFrame.new(0, -2.55, 0), Enum.Material.SmoothPlastic, Color3.fromRGB(13, 148, 136))
-		wp("Windows", Vector3.new(width + 0.1, 2.5, length - 1.8), CFrame.new(0, 1.1, 0), Enum.Material.Glass, Color3.fromRGB(25, 38, 54), 0.12)
-		wp("ACPod", Vector3.new(4.4, 1.1, 7.5), CFrame.new(0, bodyH * 0.5 + 0.55, 1), Enum.Material.SmoothPlastic, Color3.fromRGB(244, 246, 248))
-		wp("LED", Vector3.new(5.2, 1.0, 0.2), CFrame.new(0, 2.6, -length * 0.5 - 0.1), Enum.Material.Neon, Color3.fromRGB(251, 191, 36))
-	else
-		wp("Cabin", Vector3.new(width - 0.5, 1.9, isPickup and 5.6 or 7.4), CFrame.new(0, 1.95, isPickup and -1.0 or 0.5), Enum.Material.SmoothPlastic, color)
-		wp("Glass", Vector3.new(width - 0.35, 1.45, isPickup and 5.1 or 6.9), CFrame.new(0, 1.95, isPickup and -1.0 or 0.5), Enum.Material.Glass, Color3.fromRGB(22, 34, 52), 0.18)
-		if kind == "taxi" then
-			wp("TaxiTop", Vector3.new(2.0, 0.7, 0.9), CFrame.new(0, 3.25, 0.4), Enum.Material.Neon, Color3.fromRGB(254, 240, 138))
+	-- Visual Full HD mesh welded to chassis
+	local visual = tpl:Clone()
+	visual.Name = "BodyMesh"
+	-- Templates have WorldPivot at bottom-center facing -Z!
+	visual:PivotTo(spawnCF * CFrame.new(0, -chassisH / 2 + 0.14, 0))
+	for _, d in ipairs(visual:GetDescendants()) do
+		if d:IsA("BasePart") then
+			d.Anchored = false
+			d.CanCollide = false
+			d.Massless = true
+			local w = Instance.new("WeldConstraint")
+			w.Part0 = chassis
+			w.Part1 = d
+			w.Parent = d
+		elseif d:IsA("Script") or d:IsA("LocalScript") then
+			d:Destroy()
 		end
 	end
+	visual.Parent = car
 
-	for _, sx in ipairs({-width * 0.34, width * 0.34}) do
-		wp("HL", Vector3.new(1.1, 0.55, 0.25), CFrame.new(sx, -0.1, -length * 0.5 - 0.08), Enum.Material.Neon, Color3.fromRGB(255, 248, 200))
-		wp("TL", Vector3.new(1.2, 0.5, 0.25), CFrame.new(sx, 0.0, length * 0.5 + 0.08), Enum.Material.Neon, Color3.fromRGB(239, 68, 68))
-	end
-
-	local wOffX, wOffZ = width * 0.5 + 0.15, length * 0.32
-	for _, pos in ipairs({{-wOffX, wOffZ}, {wOffX, wOffZ}, {-wOffX, -wOffZ}, {wOffX, -wOffZ}}) do
-		local w = wp("Wheel", Vector3.new(0.85, isBus and 2.8 or 2.0, isBus and 2.8 or 2.0), CFrame.new(pos[1], -bodyH * 0.45, pos[2]) * CFrame.Angles(0, 0, math.pi * 0.5), Enum.Material.SmoothPlastic, Color3.fromRGB(24, 26, 30))
-		w.Shape = Enum.PartType.Cylinder
-	end
-
+	-- VehicleSeat inside cabin
 	local seat = Instance.new("VehicleSeat")
-	seat.Name = "DriverSeat"
-	seat.Size = Vector3.new(2.2, 1.0, 2.2)
-	seat.CFrame = chassis.CFrame * CFrame.new(isBus and -1.8 or -1.2, isBus and -0.8 or 0.9, isBus and -length * 0.38 or -0.5)
+	seat.Name = "DriveSeat"
+	seat.Size = Vector3.new(2, 1, 2)
 	seat.Transparency = 1
-	seat.MaxSpeed = isBus and 62 or 92
+	seat.CanCollide = false
+	seat.MaxSpeed = cat.maxSpeed
+	seat.Torque = 0
+	seat.TurnSpeed = 0
 	seat.HeadsUpDisplay = false
-	seat.Parent = m
-	local sw = Instance.new("WeldConstraint")
-	sw.Part0 = chassis sw.Part1 = seat sw.Parent = seat
+	seat.CFrame = spawnCF * CFrame.new(isBus and -2.2 or -1.4, isBus and 2.5 or 0.9, isBus and -dims.Z * 0.32 or -0.5)
+	seat.Parent = car
+	local seatWeld = Instance.new("WeldConstraint")
+	seatWeld.Part0 = chassis
+	seatWeld.Part1 = seat
+	seatWeld.Parent = seat
 
-	local prompt = Instance.new("ProximityPrompt")
-	prompt.ActionText = isBus and "Dirigir Ônibus" or "Dirigir"
-	prompt.ObjectText = isBus and "Ônibus de Osasco" or (kind == "taxi" and "Táxi de Osasco" or "Carro")
-	prompt.KeyboardKeyCode = Enum.KeyCode.F
-	prompt.MaxActivationDistance = 12
-	prompt.RequiresLineOfSight = false
-	prompt.Parent = seat
-	prompt.Triggered:Connect(function(plr)
-		if seat.Occupant == nil and plr.Character then
-			local hum = plr.Character:FindFirstChildOfClass("Humanoid")
-			if hum then seat:Sit(hum) end
-		end
-	end)
-
+	-- Physics movers for silky GTA driving without flipping
 	local att = Instance.new("Attachment")
 	att.Parent = chassis
 	local lv = Instance.new("LinearVelocity")
 	lv.Attachment0 = att
-	lv.MaxForce = isBus and 320000 or 160000
 	lv.VelocityConstraintMode = Enum.VelocityConstraintMode.Plane
 	lv.PrimaryTangentAxis = Vector3.new(1, 0, 0)
 	lv.SecondaryTangentAxis = Vector3.new(0, 0, 1)
+	lv.MaxForce = isBus and 240000 or 120000
 	lv.PlaneVelocity = Vector2.zero
-	lv.Enabled = false
 	lv.Parent = chassis
 
 	local ao = Instance.new("AlignOrientation")
 	ao.Attachment0 = att
 	ao.Mode = Enum.OrientationAlignmentMode.OneAttachment
-	ao.MaxTorque = isBus and 450000 or 260000
+	ao.MaxTorque = 180000
 	ao.Responsiveness = 18
-	ao.CFrame = chassis.CFrame
-	ao.Enabled = false
+	ao.CFrame = spawnCF
 	ao.Parent = chassis
 
-	m.Parent = vehiclesFolder
-	local rec = {model = m, chassis = chassis, seat = seat, lv = lv, ao = ao, speed = 0, maxSpeed = isBus and 64 or 94, yaw = select(2, chassis.CFrame:ToOrientation())}
-	table.insert(activeCars, rec)
+	-- Headlights & Taillights
+	local headZ = -dims.Z * 0.48
+	local tailZ = dims.Z * 0.48
+	local lightX = dims.X * 0.32
+	local headLights = {}
+	for _, side in ipairs({-1, 1}) do
+		local hl = Instance.new("Part")
+		hl.Size = Vector3.new(0.8, 0.45, 0.25)
+		hl.Material = Enum.Material.Neon
+		hl.Color = Color3.fromRGB(255, 248, 210)
+		hl.Transparency = 0.25
+		hl.CanCollide = false; hl.Massless = true
+		hl.CFrame = spawnCF * CFrame.new(side * lightX, 0.2, headZ)
+		hl.Parent = car
+		local wh = Instance.new("WeldConstraint"); wh.Part0 = chassis; wh.Part1 = hl; wh.Parent = hl
+		local sp = Instance.new("SpotLight")
+		sp.Angle = 55; sp.Range = 52; sp.Brightness = 1.6
+		sp.Color = Color3.fromRGB(255, 242, 200)
+		sp.Face = Enum.NormalId.Front
+		sp.Enabled = false
+		sp.Parent = hl
+		table.insert(headLights, sp)
+		table.insert(nightLightsList, sp)
+	end
+	local brakeLamps = {}
+	for _, side in ipairs({-1, 1}) do
+		local tl = Instance.new("Part")
+		tl.Size = Vector3.new(0.9, 0.42, 0.25)
+		tl.Material = Enum.Material.Neon
+		tl.Color = Color3.fromRGB(160, 20, 20)
+		tl.CanCollide = false; tl.Massless = true
+		tl.CFrame = spawnCF * CFrame.new(side * lightX, 0.25, tailZ)
+		tl.Parent = car
+		local wt = Instance.new("WeldConstraint"); wt.Part0 = chassis; wt.Part1 = tl; wt.Parent = tl
+		table.insert(brakeLamps, tl)
+	end
+
+	-- GCM Police Siren lightbars
+	local sirenL, sirenR
+	if isGCM then
+		sirenL = Instance.new("Part")
+		sirenL.Size = Vector3.new(1.2, 0.45, 0.65); sirenL.Material = Enum.Material.Neon
+		sirenL.Color = Color3.fromRGB(239, 68, 68); sirenL.CanCollide = false; sirenL.Massless = true
+		sirenL.CFrame = spawnCF * CFrame.new(-0.9, dims.Y - chassisH/2 + 0.2, -0.4)
+		sirenL.Parent = car
+		local wl = Instance.new("WeldConstraint"); wl.Part0 = chassis; wl.Part1 = sirenL; wl.Parent = sirenL
+		local plL = Instance.new("PointLight"); plL.Color = sirenL.Color; plL.Range = 36; plL.Brightness = 0; plL.Parent = sirenL
+
+		sirenR = Instance.new("Part")
+		sirenR.Size = Vector3.new(1.2, 0.45, 0.65); sirenR.Material = Enum.Material.Neon
+		sirenR.Color = Color3.fromRGB(59, 130, 246); sirenR.CanCollide = false; sirenR.Massless = true
+		sirenR.CFrame = spawnCF * CFrame.new(0.9, dims.Y - chassisH/2 + 0.2, -0.4)
+		sirenR.Parent = car
+		local wr = Instance.new("WeldConstraint"); wr.Part0 = chassis; wr.Part1 = sirenR; wr.Parent = sirenR
+		local plR = Instance.new("PointLight"); plR.Color = sirenR.Color; plR.Range = 36; plR.Brightness = 0; plR.Parent = sirenR
+	end
+
+	-- Horn Sound (modern safe AudioPlayer + AudioEmitter fallback to Sound)
+	local hornEmitter = Instance.new("Sound")
+	hornEmitter.Name = "HornSound"
+	hornEmitter.SoundId = "rbxassetid://9112888010"
+	hornEmitter.Volume = 0.65
+	hornEmitter.RollOffMaxDistance = 120
+	hornEmitter.Parent = chassis
+
+	-- ProximityPrompt to enter
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.ActionText = "Dirigir"
+	prompt.ObjectText = cat.name
+	prompt.KeyboardKeyCode = Enum.KeyCode.E
+	prompt.MaxActivationDistance = 14
+	prompt.RequiresLineOfSight = false
+	prompt.Parent = seat
+	prompt.Triggered:Connect(function(plr)
+		if seat.Occupant then return end
+		local ch = plr.Character
+		local hum = ch and ch:FindFirstChildOfClass("Humanoid")
+		if hum then seat:Sit(hum) end
+	end)
+
+	car.Parent = VehiclesFolder
+	local rec = {
+		model = car,
+		chassis = chassis,
+		seat = seat,
+		lv = lv,
+		ao = ao,
+		yaw = yawRad,
+		speed = 0,
+		maxSpeed = cat.maxSpeed,
+		accel = cat.accel,
+		brakeLamps = brakeLamps,
+		headLights = headLights,
+		sirenL = sirenL,
+		sirenR = sirenR,
+		horn = hornEmitter,
+		prompt = prompt,
+	}
+	table.insert(activeVehicles, rec)
 	return rec
 end
 
-vehiclesFolder:ClearAllChildren()
+-- Initial street-parked vehicles
 for _, sp in ipairs(OsascoData.VehicleSpawns) do
-	createVehicle(sp.kind, CFrame.new(sp.x, 1.0, sp.z) * CFrame.Angles(0, sp.rot + math.pi, 0), Color3.fromRGB(sp.r, sp.g, sp.b))
+	spawnDrivableVehicle(sp.tpl, sp.x, sp.z, sp.rot, nil)
 end
-createVehicle("hatch", CFrame.new(-32, 1.0, 26), Color3.fromRGB(220, 38, 38))
-createVehicle("taxi", CFrame.new(34, 1.0, 24), Color3.fromRGB(250, 204, 21))
-createVehicle("bus", CFrame.new(12, 1.0, -90) * CFrame.Angles(0, math.pi * 0.5, 0), Color3.fromRGB(248, 250, 252))
 
-RunService.Heartbeat:Connect(function(dt)
-	for _, v in ipairs(activeCars) do
-		if not v.model.Parent then continue end
-		if v.seat.Occupant then
-			local throttle = v.seat.ThrottleFloat
-			local steer = -v.seat.SteerFloat
-			local target = throttle * v.maxSpeed
-			local accel = math.abs(throttle) > 0.05 and 58 or 36
-			v.speed += math.clamp(target - v.speed, -accel * dt, accel * dt)
-			if math.abs(v.speed) > 1.2 then
-				local dirSign = v.speed >= 0 and 1 or -1
-				v.yaw += steer * 1.95 * dirSign * math.min(1, math.abs(v.speed) / 22) * dt
-			end
-			local fwd = CFrame.Angles(0, v.yaw, 0).LookVector
-			v.lv.Enabled = true
-			v.lv.PlaneVelocity = Vector2.new(fwd.X * v.speed, fwd.Z * v.speed)
-			v.ao.Enabled = true
-			v.ao.CFrame = CFrame.Angles(0, v.yaw, 0)
-			v.chassis:SetAttribute("SpeedKmh", math.floor(math.abs(v.speed) * 1.2))
-		else
-			v.speed *= math.max(0, 1 - dt * 5)
-			v.lv.Enabled = false
-			v.ao.Enabled = false
-			v.yaw = select(2, v.chassis.CFrame:ToOrientation())
-			v.chassis:SetAttribute("SpeedKmh", 0)
+-- Dogao de Osasco consumable Tool + Trigger Prompt
+local function giveDogaoTool(player)
+	local tool = Instance.new("Tool")
+	tool.Name = "Dogão de Osasco"
+	tool.ToolTip = "Clique para comer (+Vida & Stamina)"
+	local handle = Instance.new("Part")
+	handle.Name = "Handle"
+	handle.Size = Vector3.new(0.7, 0.55, 1.5)
+	handle.Color = Color3.fromRGB(217, 155, 78)
+	handle.Material = Enum.Material.SmoothPlastic
+	handle.Parent = tool
+	local sals = Instance.new("Part")
+	sals.Size = Vector3.new(0.4, 0.35, 1.4); sals.Color = Color3.fromRGB(185, 42, 42)
+	sals.CanCollide = false; sals.Massless = true
+	sals.CFrame = handle.CFrame * CFrame.new(0, 0.25, 0); sals.Parent = tool
+	local w = Instance.new("WeldConstraint"); w.Part0 = handle; w.Part1 = sals; w.Parent = sals
+	tool.Activated:Connect(function()
+		local ch = player.Character
+		local hum = ch and ch:FindFirstChildOfClass("Humanoid")
+		if hum then
+			hum.Health = math.min(hum.MaxHealth, hum.Health + 45)
+			notify(player, "Dogão Completo!", "Purê, batata palha e +45 de vida!", "success")
 		end
+		tool:Destroy()
+	end)
+	tool.Parent = player.Backpack
+end
+
+local largoLM = OsascoWorld:FindFirstChild("Landmarks") and OsascoWorld.Landmarks:FindFirstChild("LargoDeOsasco")
+local dogTrigger = largoLM and largoLM:FindFirstChild("DogaoTrigger")
+if dogTrigger then
+	local dp = dogTrigger:FindFirstChildOfClass("ProximityPrompt") or Instance.new("ProximityPrompt", dogTrigger)
+	dp.ActionText = "Comprar Dogão (R$ 15)"
+	dp.ObjectText = "Barraca do Dogão de Osasco"
+	dp.KeyboardKeyCode = Enum.KeyCode.F
+	dp.MaxActivationDistance = 16
+	dp.RequiresLineOfSight = false
+	dp.Triggered:Connect(function(plr)
+		local data = playerData[plr]
+		if not data then return end
+		if data.money < 15 then
+			notify(plr, "Sem dinheiro", "Você precisa de R$ 15 para o Dogão.", "warn")
+			return
+		end
+		data.money -= 15
+		giveDogaoTool(plr)
+		syncStats(plr)
+		notify(plr, "Dogão Comprado!", "Equipe na mochila e clique para comer.", "success")
+	end)
+end
+
+-- Traffic Lights Cycle (24 real signals)
+local signalModels = {}
+local tlFolder = OsascoWorld:FindFirstChild("Roads") and OsascoWorld.Roads:FindFirstChild("TrafficLights")
+if tlFolder then
+	for _, m in ipairs(tlFolder:GetChildren()) do
+		local r, y, g
+		for _, d in ipairs(m:GetDescendants()) do
+			if d:IsA("BasePart") then
+				local nm = d.Name:lower()
+				if nm:find("red") then r = d elseif nm:find("yel") or nm:find("amb") then y = d elseif nm:find("grn") or nm:find("gre") then g = d end
+			end
+		end
+		table.insert(signalModels, {model = m, pos = m:GetPivot().Position, axis = m:GetAttribute("Axis") or "NS", red = r, yel = y, grn = g})
+	end
+end
+
+local trafficPhase = 1 -- 1=NS Green, 2=NS Yel, 3=EW Green, 4=EW Yel
+local trafficTimer = 0
+local function updateSignals()
+	for _, s in ipairs(signalModels) do
+		local isNS = (s.axis == "NS")
+		local st = "red"
+		if isNS then
+			if trafficPhase == 1 then st = "green" elseif trafficPhase == 2 then st = "yellow" end
+		else
+			if trafficPhase == 3 then st = "green" elseif trafficPhase == 4 then st = "yellow" end
+		end
+		s.state = st
+		if s.red then s.red.Transparency = st == "red" and 0 or 0.72 end
+		if s.yel then s.yel.Transparency = st == "yellow" and 0 or 0.72 end
+		if s.grn then s.grn.Transparency = st == "green" and 0 or 0.72 end
+	end
+end
+updateSignals()
+
+-- Collect street lights & night windows for dynamic Day/Night cycle
+local streetLights = {}
+local nightWindows = {}
+for _, d in ipairs(OsascoWorld:GetDescendants()) do
+	if d:IsA("Light") then
+		table.insert(streetLights, d)
+	elseif d:IsA("BasePart") and d:GetAttribute("NightWindow") then
+		table.insert(nightWindows, d)
+	end
+end
+local nightState = nil
+local function applyNightLights(isNight)
+	if nightState == isNight then return end
+	nightState = isNight
+	for _, l in ipairs(nightLightsList) do
+		if l and l.Parent then l.Enabled = isNight end
+	end
+	for _, w in ipairs(nightWindows) do
+		if w and w.Parent then
+			if isNight then
+				w.Material = Enum.Material.Neon
+				w.Color = Color3.fromRGB(255, 224, 152)
+			else
+				w.Material = Enum.Material.Glass
+				w.Color = Color3.fromRGB(54, 72, 92)
+			end
+		end
+	end
+end
+
+-- 32 Animated R15 Pedestrians (zero physics lag, smooth sidewalk loops)
+local pedSkins = {
+	Color3.fromRGB(235, 194, 162),
+	Color3.fromRGB(198, 134, 92),
+	Color3.fromRGB(141, 85, 56),
+	Color3.fromRGB(246, 214, 186),
+	Color3.fromRGB(108, 66, 44),
+}
+local pedShirts = {
+	Color3.fromRGB(37, 99, 235), Color3.fromRGB(220, 38, 38), Color3.fromRGB(16, 185, 129),
+	Color3.fromRGB(245, 158, 11), Color3.fromRGB(241, 245, 249), Color3.fromRGB(124, 58, 237),
+	Color3.fromRGB(236, 72, 153), Color3.fromRGB(15, 23, 42),
+}
+local pedPants = {
+	Color3.fromRGB(30, 58, 138), Color3.fromRGB(30, 41, 59), Color3.fromRGB(71, 85, 105), Color3.fromRGB(92, 64, 51),
+}
+
+local extraPaths = {
+	{{-28, -22}, {28, -22}, {28, 22}, {-28, 22}},
+	{{-8, 40}, {-95, 200}, {-190, 370}, {-300, 570}},
+	{{-120, 260}, {-220, 440}, {-320, 620}, {-395, 760}},
+	{{12, 30}, {88, -110}, {95, -185}},
+}
+local allPedPaths = {}
+for _, p in ipairs(OsascoData.PedestrianPaths) do table.insert(allPedPaths, p) end
+for _, p in ipairs(extraPaths) do table.insert(allPedPaths, p) end
+
+local peds = {}
+task.spawn(function()
+	for i = 1, 32 do
+		local path = allPedPaths[((i - 1) % #allPedPaths) + 1]
+		local startIdx = ((i - 1) % #path) + 1
+		local nextIdx = (startIdx % #path) + 1
+		local pA = path[startIdx]
+		local ox = ((i % 3) - 1) * 4.2
+		local oz = (((i + 1) % 3) - 1) * 3.8
+
+		local desc = Instance.new("HumanoidDescription")
+		local sk = pedSkins[((i - 1) % #pedSkins) + 1]
+		local sh = pedShirts[((i - 1) % #pedShirts) + 1]
+		local pn = pedPants[((i - 1) % #pedPants) + 1]
+		desc.HeadColor = sk; desc.LeftArmColor = sk; desc.RightArmColor = sk
+		desc.TorsoColor = sh; desc.LeftLegColor = pn; desc.RightLegColor = pn
+
+		local ok, npc = pcall(function()
+			return Players:CreateHumanoidModelFromDescription(desc, Enum.HumanoidRigType.R15)
+		end)
+		if ok and npc then
+			npc.Name = "Ped_" .. i
+			local hrp = npc:FindFirstChild("HumanoidRootPart")
+			local hum = npc:FindFirstChildOfClass("Humanoid")
+			if hrp and hum then
+				hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+				hrp.Anchored = true
+				for _, d in ipairs(npc:GetDescendants()) do
+					if d:IsA("BasePart") then d.CanCollide = false end
+				end
+				npc:PivotTo(CFrame.new(pA[1] + ox, 3.45, pA[2] + oz))
+				npc.Parent = NPCFolder
+				local headPart = npc:FindFirstChild("Head")
+				if headPart then
+					local hairColors = {Color3.fromRGB(30,24,20),Color3.fromRGB(72,46,28),Color3.fromRGB(16,16,18),Color3.fromRGB(145,104,56),Color3.fromRGB(29,78,216),Color3.fromRGB(185,28,28)}
+					local hPart = Instance.new("Part")
+					hPart.Name = "Hair"
+					hPart.Size = Vector3.new(1.22, 0.36, 1.22)
+					hPart.Color = hairColors[((i - 1) % #hairColors) + 1]
+					hPart.Material = (i%3==0) and Enum.Material.Fabric or Enum.Material.SmoothPlastic
+					hPart.CanCollide = false; hPart.Massless = true
+					hPart.CFrame = headPart.CFrame * CFrame.new(0, 0.44, 0)
+					hPart.Parent = npc
+					local hw = Instance.new("WeldConstraint"); hw.Part0 = headPart; hw.Part1 = hPart; hw.Parent = hPart
+				end
+				-- Real R15 Walk animation
+				local animator = hum:FindFirstChildOfClass("Animator") or Instance.new("Animator", hum)
+				local anim = Instance.new("Animation")
+				anim.AnimationId = "rbxassetid://507777826"
+				local okA, track = pcall(function() return animator:LoadAnimation(anim) end)
+				if okA and track then
+					track.Looped = true
+					track:AdjustSpeed(0.85 + (i % 5) * 0.08)
+					track:Play()
+				end
+				table.insert(peds, {
+					model = npc, path = path, idx = nextIdx, dir = (i % 2 == 0) and 1 or -1,
+					x = pA[1] + ox, z = pA[2] + oz, ox = ox, oz = oz,
+					speed = 8.5 + (i % 4) * 1.4,
+				})
+			end
+		end
+		if i % 6 == 0 then task.wait() end
 	end
 end)
 
-local function setupPlayer(plr)
+-- 12 Live AI Traffic Cars on Real OSM Loops (obeying red traffic signals!)
+local trafficPool = {"VW_Gol","Fiat_Palio","Sedan_Taxi","Fiat_Strada","Sedan_Urbano","Onibus_Osasco","Viatura_GCM"}
+local aiCars = {}
+for i = 1, 12 do
+	local tplName = trafficPool[((i - 1) % #trafficPool) + 1]
+	local tpl = VehTemplates:FindFirstChild(tplName)
+	if tpl then
+		local loop = OsascoData.TrafficLoops[((i - 1) % #OsascoData.TrafficLoops) + 1]
+		local startIdx = ((i - 1) % #loop) + 1
+		local pA = loop[startIdx]
+		local pB = loop[(startIdx % #loop) + 1]
+		local c = tpl:Clone()
+		c.Name = "Traffic_" .. i
+		for _, d in ipairs(c:GetDescendants()) do
+			if d:IsA("BasePart") then d.Anchored = true; d.CanCollide = false
+			elseif d:IsA("Script") or d:IsA("LocalScript") then d:Destroy() end
+		end
+		local yaw = math.atan2(-(pB[1] - pA[1]), -(pB[2] - pA[2]))
+		c:PivotTo(CFrame.new(pA[1], 0.35, pA[2]) * CFrame.Angles(0, yaw, 0))
+		c.Parent = TrafficFolder
+		table.insert(aiCars, {
+			model = c, loop = loop, idx = (startIdx % #loop) + 1,
+			x = pA[1], z = pA[2], yaw = yaw,
+			baseSpeed = (tplName == "Onibus_Osasco") and 26 or 38 + (i % 4) * 4,
+			speed = 32,
+		})
+	end
+end
+
+-- Player Lifecycle
+Players.PlayerAdded:Connect(function(player)
+	local data = {money = 250, job = "Cidadão", missions = 0, ownedCars = {}, discovered = {}}
+	if store then
+		local ok, saved = pcall(function() return store:GetAsync("p_" .. player.UserId) end)
+		if ok and saved then
+			data.money = tonumber(saved.money) or 250
+			data.job = saved.job or "Cidadão"
+			data.missions = tonumber(saved.missions) or 0
+			for _, id in ipairs(saved.ownedCars or {}) do data.ownedCars[id] = true end
+			for _, id in ipairs(saved.discovered or {}) do data.discovered[id] = true end
+		end
+	end
+	playerData[player] = data
+
 	local ls = Instance.new("Folder")
 	ls.Name = "leaderstats"
-	local money = Instance.new("IntValue") money.Name = "Dinheiro" money.Value = 250 money.Parent = ls
-	local missoes = Instance.new("IntValue") missoes.Name = "Missoes" missoes.Value = 0 missoes.Parent = ls
-	ls.Parent = plr
-	playerState[plr] = {discovered = {}, completedMissions = {}, activeMission = "dogao_estacao", stepIndex = 1}
-end
-Players.PlayerAdded:Connect(setupPlayer)
-Players.PlayerRemoving:Connect(function(plr) playerState[plr] = nil spawnCooldown[plr] = nil end)
-for _, p in ipairs(Players:GetPlayers()) do setupPlayer(p) end
+	ls.Parent = player
+	local mVal = Instance.new("IntValue"); mVal.Name = "Dinheiro"; mVal.Value = data.money; mVal.Parent = ls
+	local jVal = Instance.new("StringValue"); jVal.Name = "Profissão"; jVal.Value = data.job; jVal.Parent = ls
+	local msVal = Instance.new("IntValue"); msVal.Name = "Missões"; msVal.Value = data.missions; msVal.Parent = ls
 
-local function getCheckpointPos(mId, stepIdx)
-	for _, m in ipairs(OsascoData.Missions) do
-		if m.id == mId and m.steps[stepIdx] then
-			local st = m.steps[stepIdx]
-			local lm = OsascoData.GetLandmark(st.landmark)
-			return m, st, Vector3.new(lm.x + st.ox, 0, lm.z + st.oz)
-		end
-	end
-	return nil, nil, nil
-end
-
-local function pushState(plr, toast)
-	local st = playerState[plr]
-	if not st then return end
-	local doneCount = 0 for _ in pairs(st.completedMissions) do doneCount += 1 end
-	local discList = {} for k in pairs(st.discovered) do table.insert(discList, k) end
-	MissionEvent:FireClient(plr, {activeMission = st.activeMission, stepIndex = st.stepIndex, completedCount = doneCount, discovered = discList, toast = toast})
-end
-
-MissionEvent.OnServerEvent:Connect(function(plr, action, missionId)
-	local st = playerState[plr]
-	if not st then return end
-	if action == "sync" then pushState(plr)
-	elseif action == "start" and type(missionId) == "string" then st.activeMission = missionId st.stepIndex = 1 pushState(plr, "🎯 Missão iniciada!")
-	elseif action == "stop" then st.activeMission = nil st.stepIndex = 1 pushState(plr, "Modo Livre ativado") end
+	player.CharacterAdded:Connect(function(char)
+		task.wait(0.2)
+		char:PivotTo(CFrame.new(0, 5, 16))
+		applyNametag(player, char)
+		syncStats(player)
+	end)
 end)
 
-SpawnCarEvent.OnServerEvent:Connect(function(plr)
-	local now = os.clock()
-	if (spawnCooldown[plr] or 0) > now then return end
-	spawnCooldown[plr] = now + 6
-	local hrp = plr.Character and plr.Character:FindFirstChild("HumanoidRootPart")
-	if not hrp then return end
-	for i = #activeCars, 1, -1 do
-		if activeCars[i].model:GetAttribute("Owner") == plr.Name then activeCars[i].model:Destroy() table.remove(activeCars, i) end
+Players.PlayerRemoving:Connect(function(player)
+	savePlayer(player)
+	if playerCars[player] and playerCars[player].model then
+		playerCars[player].model:Destroy()
 	end
-	local cf = hrp.CFrame * CFrame.new(10, 0.5, -10)
-	createVehicle("hatch", CFrame.new(cf.X, 1.0, cf.Z) * CFrame.Angles(0, select(2, hrp.CFrame:ToOrientation()), 0), Color3.fromRGB(14, 165, 233), plr.Name)
+	playerCars[player] = nil
+	playerData[player] = nil
 end)
 
-HornEvent.OnServerEvent:Connect(function(plr)
-	local hrp = plr.Character and plr.Character:FindFirstChild("HumanoidRootPart")
-	if not hrp then return end
-	local s = Instance.new("Sound")
-	s.SoundId = "rbxassetid://9114221735"
-	s.Volume = 0.45
-	s.Parent = hrp
-	s:Play()
-	Debris:AddItem(s, 1.2)
-end)
-
-local checkTimer = 0
-RunService.Heartbeat:Connect(function(dt)
-	Lighting.ClockTime = (Lighting.ClockTime + dt * 0.004) % 24
-	local isNight = Lighting.ClockTime >= 18.2 or Lighting.ClockTime <= 5.8
-	checkTimer += dt
-	if checkTimer < 0.35 then return end
-	checkTimer = 0
-	for _, lamp in ipairs(CollectionService:GetTagged("StreetLight")) do
-		local pl = lamp:FindFirstChildOfClass("PointLight")
-		if pl then pl.Brightness = isNight and 2.6 or 0 end
-	end
-	for plr, st in pairs(playerState) do
-		local hrp = plr.Character and plr.Character:FindFirstChild("HumanoidRootPart")
-		if not hrp then continue end
-		local px, pz = hrp.Position.X, hrp.Position.Z
-		local ls = plr:FindFirstChild("leaderstats")
-		local money = ls and ls:FindFirstChild("Dinheiro")
-		local missoes = ls and ls:FindFirstChild("Missoes")
-		for _, lm in ipairs(OsascoData.Landmarks) do
-			if not st.discovered[lm.id] and math.sqrt((px - lm.x)^2 + (pz - lm.z)^2) < 105 then
-				st.discovered[lm.id] = true
-				if money then money.Value += 150 end
-				pushState(plr, "📍 " .. lm.name .. " (+R$ 150)")
+-- Paycheck timer (60s)
+task.spawn(function()
+	while true do
+		task.wait(60)
+		for _, plr in ipairs(Players:GetPlayers()) do
+			local data = playerData[plr]
+			if data then
+				local job = getJobEntry(data.job)
+				data.money += job.pay
+				syncStats(plr)
+				notify(plr, "Salário RP", string.format("Você recebeu R$ %d (%s)!", job.pay, job.id), "success")
 			end
 		end
-		if st.activeMission then
-			local mDef, step, pos = getCheckpointPos(st.activeMission, st.stepIndex)
-			if mDef and step and pos and math.sqrt((px - pos.X)^2 + (pz - pos.Z)^2) <= step.radius then
-				if st.stepIndex < #mDef.steps then
-					st.stepIndex += 1
-					pushState(plr, "✅ Coletado! Siga o marcador")
-				else
-					st.completedMissions[mDef.id] = true
-					if money then money.Value += mDef.reward end
-					if missoes then missoes.Value += 1 end
-					local nextId = nil
-					for _, md in ipairs(OsascoData.Missions) do if not st.completedMissions[md.id] then nextId = md.id break end end
-					st.activeMission = nextId
-					st.stepIndex = 1
-					pushState(plr, "🏆 " .. mDef.title .. " (+R$ " .. mDef.reward .. ")")
+	end
+end)
+
+-- Remotes Handlers
+HornEvent.OnServerEvent:Connect(function(plr)
+	local ch = plr.Character
+	local hum = ch and ch:FindFirstChildOfClass("Humanoid")
+	local seat = hum and hum.SeatPart
+	if seat then
+		for _, v in ipairs(activeVehicles) do
+			if v.seat == seat and v.horn then
+				v.horn:Play()
+				break
+			end
+		end
+	end
+end)
+
+MissionEvent.OnServerEvent:Connect(function(plr, action, payload)
+	local data = playerData[plr]
+	if not data then return end
+	if action == "complete" and type(payload) == "number" then
+		local m = OsascoData.Missions[payload]
+		if m then
+			data.money += m.reward
+			data.missions += 1
+			syncStats(plr)
+			savePlayer(plr)
+			notify(plr, "Missão Concluída!", string.format("%s: +R$ %d!", m.title, m.reward), "success")
+		end
+	elseif action == "discover" and type(payload) == "string" then
+		if not data.discovered[payload] then
+			data.discovered[payload] = true
+			data.money += 50
+			local lm = OsascoData.GetLandmark(payload)
+			syncStats(plr)
+			notify(plr, "Marco Descoberto!", lm.name .. " (+R$ 50)", "info")
+		end
+	end
+end)
+
+local function spawnPersonalCar(plr, tplName)
+	local data = playerData[plr]
+	if not data then return end
+	if not isOwned(data, tplName) then
+		notify(plr, "Garagem", "Compre este veículo primeiro no Celular RP!", "warn")
+		return
+	end
+	if playerCars[plr] and playerCars[plr].model and playerCars[plr].model.Parent then
+		for idx, v in ipairs(activeVehicles) do
+			if v == playerCars[plr] then table.remove(activeVehicles, idx) break end
+		end
+		playerCars[plr].model:Destroy()
+	end
+	local ch = plr.Character
+	local hrp = ch and ch:FindFirstChild("HumanoidRootPart")
+	local x, z, yaw = 14, 18, 0
+	if hrp then
+		local fwd = hrp.CFrame.LookVector
+		local side = hrp.CFrame.RightVector
+		x = hrp.Position.X + side.X * 14 + fwd.X * 6
+		z = hrp.Position.Z + side.Z * 14 + fwd.Z * 6
+		yaw = math.atan2(-fwd.X, -fwd.Z)
+	end
+	local rec = spawnDrivableVehicle(tplName, x, z, yaw, plr)
+	playerCars[plr] = rec
+	local cat = getCatalogEntry(tplName)
+	notify(plr, "Garagem RP", cat.name .. " entregue perto de você!", "success")
+end
+
+SpawnCarEvent.OnServerEvent:Connect(function(plr, tplName)
+	spawnPersonalCar(plr, tostring(tplName or "VW_Gol"))
+end)
+
+RPAction.OnServerEvent:Connect(function(plr, action, arg)
+	local data = playerData[plr]
+	if not data then return end
+	if action == "requestSync" then
+		syncStats(plr)
+	elseif action == "setJob" and type(arg) == "string" then
+		local job = getJobEntry(arg)
+		data.job = job.id
+		syncStats(plr)
+		savePlayer(plr)
+		notify(plr, "Nova Profissão", string.format("%s — Salário R$ %d/min!", job.id, job.pay), "info")
+	elseif action == "buyCar" and type(arg) == "string" then
+		local cat = getCatalogEntry(arg)
+		if isOwned(data, cat.id) then
+			spawnPersonalCar(plr, cat.id)
+			return
+		end
+		if data.money < cat.price then
+			notify(plr, "Saldo Insuficiente", string.format("Você precisa de R$ %d.", cat.price), "warn")
+			return
+		end
+		data.money -= cat.price
+		data.ownedCars[cat.id] = true
+		syncStats(plr)
+		savePlayer(plr)
+		spawnPersonalCar(plr, cat.id)
+		notify(plr, "Veículo Comprado!", cat.name .. " adicionado à sua Garagem!", "success")
+	elseif action == "spawnCar" and type(arg) == "string" then
+		spawnPersonalCar(plr, arg)
+	elseif action == "toggleSiren" then
+		local ch = plr.Character
+		local hum = ch and ch:FindFirstChildOfClass("Humanoid")
+		local seat = hum and hum.SeatPart
+		if seat then
+			for _, v in ipairs(activeVehicles) do
+				if v.seat == seat and v.sirenL then
+					local on = not v.model:GetAttribute("SirenOn")
+					v.model:SetAttribute("SirenOn", on)
+					notify(plr, "Sirene GCM", on and "Ligada!" or "Desligada.", "info")
+					break
 				end
 			end
 		end
+	elseif action == "setClock" and type(arg) == "number" then
+		Lighting.ClockTime = math.clamp(arg, 0, 23.9)
+		applyNightLights(Lighting.ClockTime >= 18.0 or Lighting.ClockTime <= 6.2)
 	end
 end)
+
+-- Main Simulation Loop (Vehicles, AI Traffic, Pedestrians, Signals, Day/Night)
+local clockAccum = 0
+local sirenBlink = 0
+RunService.Heartbeat:Connect(function(dt)
+	dt = math.min(dt, 0.05)
+
+	-- Signals cycle (9s green, 2.2s yellow)
+	trafficTimer += dt
+	local limit = (trafficPhase == 1 or trafficPhase == 3) and 9.0 or 2.2
+	if trafficTimer >= limit then
+		trafficTimer = 0
+		trafficPhase = (trafficPhase % 4) + 1
+		updateSignals()
+	end
+
+	-- Gentle Day/Night progression
+	clockAccum += dt
+	if clockAccum >= 1.0 then
+		clockAccum = 0
+		Lighting.ClockTime = (Lighting.ClockTime + 0.008) % 24
+		applyNightLights(Lighting.ClockTime >= 18.0 or Lighting.ClockTime <= 6.2)
+	end
+
+	-- Blink GCM sirens
+	sirenBlink += dt * 7
+	local flashA = (math.floor(sirenBlink) % 2 == 0)
+
+	-- Drivable vehicles physics
+	for _, v in ipairs(activeVehicles) do
+		if v.chassis and v.chassis.Parent then
+			local occ = v.seat.Occupant
+			v.prompt.Enabled = (occ == nil)
+			if occ then
+				local throttle = v.seat.ThrottleFloat
+				local steer = v.seat.SteerFloat
+				local target = throttle * v.maxSpeed
+				local rate = (throttle ~= 0) and (42 * v.accel) or 34
+				if throttle < 0 and v.speed > 4 then rate = 78 end
+				if v.speed < target then
+					v.speed = math.min(target, v.speed + rate * dt)
+				else
+					v.speed = math.max(target, v.speed - rate * dt)
+				end
+				if math.abs(v.speed) > 1.5 then
+					local dirSign = (v.speed >= 0) and 1 or -1
+					v.yaw -= steer * dirSign * 1.95 * math.clamp(math.abs(v.speed) / 28, 0.35, 1.0) * dt
+				end
+				local fwdX, fwdZ = -math.sin(v.yaw), -math.cos(v.yaw)
+				v.lv.PlaneVelocity = Vector2.new(fwdX * v.speed, fwdZ * v.speed)
+				v.ao.CFrame = CFrame.Angles(0, v.yaw, 0)
+				v.chassis:SetAttribute("SpeedKmh", math.floor(math.abs(v.speed) * 1.85))
+				local braking = (throttle < 0 and v.speed > 2)
+				for _, bl in ipairs(v.brakeLamps) do
+					bl.Color = braking and Color3.fromRGB(255, 36, 36) or Color3.fromRGB(150, 22, 22)
+				end
+			else
+				v.speed = v.speed * math.max(0, 1 - dt * 5)
+				v.lv.PlaneVelocity = Vector2.zero
+				v.ao.CFrame = CFrame.Angles(0, v.yaw, 0)
+				v.chassis:SetAttribute("SpeedKmh", 0)
+			end
+			-- Siren glow
+			if v.sirenL and v.sirenR then
+				local on = v.model:GetAttribute("SirenOn") == true
+				local plL = v.sirenL:FindFirstChildOfClass("PointLight")
+				local plR = v.sirenR:FindFirstChildOfClass("PointLight")
+				if plL then plL.Brightness = (on and flashA) and 4.5 or 0 end
+				if plR then plR.Brightness = (on and not flashA) and 4.5 or 0 end
+			end
+		end
+	end
+
+	-- 32 Animated R15 Pedestrians
+	for _, p in ipairs(peds) do
+		local wp = p.path[p.idx]
+		local tx, tz = wp[1] + p.ox, wp[2] + p.oz
+		local dx, dz = tx - p.x, tz - p.z
+		local dist = math.sqrt(dx * dx + dz * dz)
+		if dist < 2.2 then
+			p.idx += p.dir
+			if p.idx > #p.path then p.idx = #p.path - 1; p.dir = -1
+			elseif p.idx < 1 then p.idx = 2; p.dir = 1 end
+		else
+			local step = math.min(dist, p.speed * dt)
+			p.x += (dx / dist) * step
+			p.z += (dz / dist) * step
+			local yaw = math.atan2(-dx, -dz)
+			p.model:PivotTo(CFrame.new(p.x, 3.45, p.z) * CFrame.Angles(0, yaw, 0))
+		end
+	end
+
+	-- 12 Live AI Traffic Cars (yield to red signals!)
+	for _, c in ipairs(aiCars) do
+		local wp = c.loop[c.idx]
+		local dx, dz = wp[1] - c.x, wp[2] - c.z
+		local dist = math.sqrt(dx * dx + dz * dz)
+		if dist < 12 then
+			c.idx = (c.idx % #c.loop) + 1
+			wp = c.loop[c.idx]
+			dx, dz = wp[1] - c.x, wp[2] - c.z
+			dist = math.sqrt(dx * dx + dz * dz)
+		end
+		local targetSpd = c.baseSpeed
+		-- Check red traffic lights ahead
+		if dist > 1 then
+			local nx, nz = dx / dist, dz / dist
+			for _, s in ipairs(signalModels) do
+				if s.state == "red" then
+					local sx, sz = s.pos.X - c.x, s.pos.Z - c.z
+					local sd = math.sqrt(sx * sx + sz * sz)
+					if sd < 42 and sd > 6 then
+						local dot = (sx / sd) * nx + (sz / sd) * nz
+						if dot > 0.72 then targetSpd = 0; break end
+					end
+				end
+			end
+			-- Simple spacing check against other AI cars ahead
+			for _, other in ipairs(aiCars) do
+				if other ~= c then
+					local ox, oz = other.x - c.x, other.z - c.z
+					local od = math.sqrt(ox * ox + oz * oz)
+					if od < 30 and od > 0.5 then
+						local dot = (ox / od) * nx + (oz / od) * nz
+						if dot > 0.75 then targetSpd = 0; break end
+					end
+				end
+			end
+			c.speed += (targetSpd - c.speed) * math.min(1, dt * 4.5)
+			local step = math.min(dist, c.speed * dt)
+			c.x += nx * step
+			c.z += nz * step
+			local tyaw = math.atan2(-dx, -dz)
+			-- Shortest-angle smooth yaw interpolation
+			local diff = ((tyaw - c.yaw + math.pi) % (math.pi * 2)) - math.pi
+			c.yaw += diff * math.min(1, dt * 5.0)
+			c.model:PivotTo(CFrame.new(c.x, 0.35, c.z) * CFrame.Angles(0, c.yaw, 0))
+		end
+	end
+end)
+
+print("[GTA Osasco RP] Full HD Server ready: " .. #activeVehicles .. " cars, " .. #aiCars .. " AI traffic, " .. #signalModels .. " signals")
