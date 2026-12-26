@@ -250,6 +250,7 @@ local function spawnDrivableVehicle(tplName, x, z, yawRad, ownerPlayer)
 	local lv = Instance.new("LinearVelocity")
 	lv.Attachment0 = att
 	lv.VelocityConstraintMode = Enum.VelocityConstraintMode.Plane
+	lv.RelativeTo = Enum.ActuatorRelativeTo.World
 	lv.PrimaryTangentAxis = Vector3.new(1, 0, 0)
 	lv.SecondaryTangentAxis = Vector3.new(0, 0, 1)
 	lv.MaxForce = isBus and 240000 or 120000
@@ -342,6 +343,22 @@ local function spawnDrivableVehicle(tplName, x, z, yawRad, ownerPlayer)
 		local ch = plr.Character
 		local hum = ch and ch:FindFirstChildOfClass("Humanoid")
 		if hum then seat:Sit(hum) end
+	end)
+	local lastOccupant = nil
+	seat:GetPropertyChangedSignal("Occupant"):Connect(function()
+		if seat.Occupant then
+			lastOccupant = seat.Occupant
+		elseif lastOccupant and lastOccupant.Parent then
+			local hrp = lastOccupant.Parent:FindFirstChild("HumanoidRootPart")
+			if hrp then
+				task.defer(function()
+					if hrp and hrp.Parent and chassis and chassis.Parent then
+						hrp.CFrame = chassis.CFrame * CFrame.new(-5.8, 2.2, 0)
+					end
+				end)
+			end
+			lastOccupant = nil
+		end
 	end)
 
 	car.Parent = VehiclesFolder
@@ -505,10 +522,10 @@ local pedPants = {
 }
 
 local extraPaths = {
-	{{-28, -22}, {28, -22}, {28, 22}, {-28, 22}},
-	{{-8, 40}, {-95, 200}, {-190, 370}, {-300, 570}},
-	{{-120, 260}, {-220, 440}, {-320, 620}, {-395, 760}},
-	{{12, 30}, {88, -110}, {95, -185}},
+	{{-34, 24}, {34, 24}, {34, -26}, {-34, -26}},
+	{{-120, 210}, {-195, 355}, {-275, 505}, {-355, 660}},
+	{{-180, 330}, {-255, 470}, {-335, 620}, {-415, 770}},
+	{{240, 3312}, {420, 3372}, {600, 3425}},
 }
 local allPedPaths = {}
 for _, p in ipairs(OsascoData.PedestrianPaths) do table.insert(allPedPaths, p) end
@@ -601,7 +618,7 @@ for i = 1, 12 do
 		c:PivotTo(CFrame.new(pA[1], 0.35, pA[2]) * CFrame.Angles(0, yaw, 0))
 		c.Parent = TrafficFolder
 		table.insert(aiCars, {
-			model = c, loop = loop, idx = (startIdx % #loop) + 1,
+			model = c, loop = loop, idx = (startIdx % #loop) + 1, dir = 1,
 			x = pA[1], z = pA[2], yaw = yaw,
 			baseSpeed = (tplName == "Onibus_Osasco") and 26 or 38 + (i % 4) * 4,
 			speed = 32,
@@ -814,6 +831,7 @@ end)
 
 -- Main Simulation Loop (Vehicles, AI Traffic, Pedestrians, Signals, Day/Night)
 local clockAccum = 0
+local boundsAccum = 0
 local sirenBlink = 0
 RunService.Heartbeat:Connect(function(dt)
 	dt = math.min(dt, 0.05)
@@ -825,6 +843,39 @@ RunService.Heartbeat:Connect(function(dt)
 		trafficTimer = 0
 		trafficPhase = (trafficPhase % 4) + 1
 		updateSignals()
+	end
+
+	-- Anti-void & map-bounds safety guard (every 0.5s)
+	boundsAccum += dt
+	if boundsAccum >= 0.5 then
+		boundsAccum = 0
+		for _, plr in ipairs(Players:GetPlayers()) do
+			local ch = plr.Character
+			local hrp = ch and ch:FindFirstChild("HumanoidRootPart")
+			if hrp then
+				local pos = hrp.Position
+				if pos.Y < -8 or pos.X < -3740 or pos.X > 4940 or pos.Z < -2040 or pos.Z > 6440 then
+					local nx = math.clamp(pos.X, -3700, 4900)
+					local nz = math.clamp(pos.Z, -2000, 6400)
+					if pos.Y < -8 then nx, nz = 0, 16 end
+					hrp.CFrame = CFrame.new(nx, 5, nz)
+					notify(plr, "Limite de Osasco", "Você foi trazido de volta para a área urbana!", "warn")
+				end
+			end
+		end
+		for _, v in ipairs(activeVehicles) do
+			if v.chassis and v.chassis.Parent then
+				local p = v.chassis.Position
+				if p.Y < -8 or p.X < -3740 or p.X > 4940 or p.Z < -2040 or p.Z > 6440 then
+					local nx = math.clamp(p.X, -3690, 4890)
+					local nz = math.clamp(p.Z, -1990, 6390)
+					if p.Y < -8 then nx, nz = 25, -123 end
+					v.speed = 0
+					v.lv.PlaneVelocity = Vector2.zero
+					v.chassis.CFrame = CFrame.new(nx, 3.0, nz) * CFrame.Angles(0, v.yaw, 0)
+				end
+			end
+		end
 	end
 
 	-- Gentle Day/Night progression
@@ -908,8 +959,10 @@ RunService.Heartbeat:Connect(function(dt)
 		local wp = c.loop[c.idx]
 		local dx, dz = wp[1] - c.x, wp[2] - c.z
 		local dist = math.sqrt(dx * dx + dz * dz)
-		if dist < 12 then
-			c.idx = (c.idx % #c.loop) + 1
+		if dist < 14 then
+			c.idx += (c.dir or 1)
+			if c.idx > #c.loop then c.idx = math.max(1, #c.loop - 1); c.dir = -1
+			elseif c.idx < 1 then c.idx = math.min(#c.loop, 2); c.dir = 1 end
 			wp = c.loop[c.idx]
 			dx, dz = wp[1] - c.x, wp[2] - c.z
 			dist = math.sqrt(dx * dx + dz * dz)
@@ -951,5 +1004,26 @@ RunService.Heartbeat:Connect(function(dt)
 		end
 	end
 end)
+
+-- Interactive RP Kiosks (Garagem Largo + Agência de Empregos Prefeitura)
+local garTrig = largoLM and largoLM:FindFirstChild("GaragemTrigger")
+if garTrig then
+	local gp = garTrig:FindFirstChildOfClass("ProximityPrompt")
+	if gp then
+		gp.Triggered:Connect(function(plr)
+			RPAction:FireClient(plr, "openPhone", "garagem")
+		end)
+	end
+end
+local prefLM = OsascoWorld:FindFirstChild("Landmarks") and OsascoWorld.Landmarks:FindFirstChild("PrefeituraOsasco")
+local jobTrig = prefLM and prefLM:FindFirstChild("JobKioskTrigger")
+if jobTrig then
+	local jp = jobTrig:FindFirstChildOfClass("ProximityPrompt")
+	if jp then
+		jp.Triggered:Connect(function(plr)
+			RPAction:FireClient(plr, "openPhone", "empregos")
+		end)
+	end
+end
 
 print("[GTA Osasco RP] Full HD Server ready: " .. #activeVehicles .. " cars, " .. #aiCars .. " AI traffic, " .. #signalModels .. " signals")

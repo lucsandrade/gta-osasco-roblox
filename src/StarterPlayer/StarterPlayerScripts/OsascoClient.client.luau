@@ -966,6 +966,10 @@ end)
 -- Server events
 NotifyEvent.OnClientEvent:Connect(showToast)
 RPAction.OnClientEvent:Connect(function(action, payload)
+	if action == "openPhone" and type(payload) == "string" then
+		togglePhone(payload)
+		return
+	end
 	if action == "stateSync" and type(payload) == "table" then
 		state.money = payload.money or state.money
 		state.job = payload.job or state.job
