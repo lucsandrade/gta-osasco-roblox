@@ -6,6 +6,17 @@ local UserInputService = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
 local Lighting = game:GetService("Lighting")
 local SoundService = game:GetService("SoundService")
+local StarterGui = game:GetService("StarterGui")
+
+task.spawn(function()
+	for _ = 1, 15 do
+		local ok = pcall(function()
+			StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.PlayerList, false)
+		end)
+		if ok then break end
+		task.wait(0.35)
+	end
+end)
 
 local player = Players.LocalPlayer
 local camera = workspace.CurrentCamera
@@ -231,7 +242,7 @@ local mapBtn = Instance.new("TextButton")
 mapBtn.Size = UDim2.new(0, 126, 0, 32)
 mapBtn.Position = UDim2.new(0, 0, 0, 70)
 mapBtn.BackgroundColor3 = Color3.fromRGB(30, 41, 59)
-mapBtn.Text = "[TAB] MAPA"
+mapBtn.Text = "[N] MAPA"
 mapBtn.Font = Enum.Font.GothamBlack
 mapBtn.TextSize = 11
 mapBtn.TextColor3 = Color3.fromRGB(241, 245, 249)
@@ -605,9 +616,9 @@ kbLay.HorizontalAlignment = Enum.HorizontalAlignment.Right
 kbLay.Padding = UDim.new(0, 6)
 kbLay.Parent = keyBar
 
-for _, kp in ipairs({{"E","Carro"},{"Shift","Drift"},{"V","Câm"},{"H","Buzina"},{"G","Sirene"},{"M","Celular"},{"TAB","Mapa"}}) do
+for _, kp in ipairs({{"E","Carro"},{"Shift","Drift"},{"V","Câm"},{"H","Buzina"},{"G","Sirene"},{"M","Celular"},{"N","Mapa"}}) do
 	local chip = Instance.new("Frame")
-	chip.Size = UDim2.new(0, kp[1] == "TAB" and 68 or 58, 1, 0)
+	chip.Size = UDim2.new(0, kp[1] == "Shift" and 64 or 58, 1, 0)
 	chip.BackgroundColor3 = Color3.fromRGB(11, 16, 26)
 	chip.BackgroundTransparency = 0.22
 	chip.Parent = keyBar
@@ -1002,10 +1013,15 @@ end)
 
 -- Input handling
 UserInputService.InputBegan:Connect(function(inp, gpe)
+	if inp.KeyCode == Enum.KeyCode.Tab then
+		if UserInputService:GetFocusedTextBox() then return end
+		toggleFullMap()
+		return
+	end
 	if gpe then return end
 	if inp.KeyCode == Enum.KeyCode.M then
 		togglePhone()
-	elseif inp.KeyCode == Enum.KeyCode.Tab then
+	elseif inp.KeyCode == Enum.KeyCode.N then
 		toggleFullMap()
 	elseif inp.KeyCode == Enum.KeyCode.V then
 		firstPerson = not firstPerson
