@@ -1249,11 +1249,13 @@ RunService.Heartbeat:Connect(function(dt)
 				end
 				local rcParams = RaycastParams.new()
 				rcParams.FilterType = Enum.RaycastFilterType.Exclude
+				rcParams.RespectCanCollide = true
 				rcParams.FilterDescendantsInstances = rcExclude
 				local hit = workspace:Raycast(v.chassis.Position + Vector3.new(0, 1.5, 0), Vector3.new(0, -9, 0), rcParams)
 				if hit and hit.Normal.Y > 0.65 then
 					local n = hit.Normal
 					slopePitch = math.asin(math.clamp(-(fwdX * n.X + fwdZ * n.Z), -0.32, 0.32))
+					if math.abs(slopePitch) < 0.02 then slopePitch = 0 end
 				end
 				local targetRoll = -steer * speedRatio * (handbrake and 0.095 or 0.065)
 				local targetPitch = slopePitch + math.clamp(accelCmd * 0.0009, -0.04, 0.04)

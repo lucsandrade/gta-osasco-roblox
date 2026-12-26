@@ -52,11 +52,30 @@ local activeTab = "empregos"
 
 -- Full 6-Channel Audible Sound System (reliable standard Sound instances)
 local lastManualLook = 0
-UserInputService.InputChanged:Connect(function(inp)
+local driveCamActive = false
+local driveCamYaw = 0
+local driveCamPitch = 0.22
+local driveCamDist = 24
+local driveCamFocus = nil
+local targetFovNow = 70
+
+UserInputService.InputChanged:Connect(function(inp, gpe)
 	if inp.UserInputType == Enum.UserInputType.MouseMovement and UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) then
 		lastManualLook = tick()
+		if driveCamActive then
+			driveCamYaw -= inp.Delta.X * 0.0055
+			driveCamPitch = math.clamp(driveCamPitch + inp.Delta.Y * 0.0045, 0.06, 0.72)
+		end
 	elseif inp.UserInputType == Enum.UserInputType.Touch then
 		lastManualLook = tick()
+		if driveCamActive and not gpe then
+			driveCamYaw -= inp.Delta.X * 0.0055
+			driveCamPitch = math.clamp(driveCamPitch + inp.Delta.Y * 0.0045, 0.06, 0.72)
+		end
+	elseif inp.UserInputType == Enum.UserInputType.MouseWheel then
+		if driveCamActive and not gpe then
+			driveCamDist = math.clamp(driveCamDist - inp.Position.Z * 2.5, 16, 48)
+		end
 	end
 end)
 
@@ -1102,6 +1121,77 @@ local function drawLineInContainer(frame, x1, y1, x2, y2, thickness, color)
 	return true
 end
 
+-- Dedicated Jitter-Free GTA Driving Camera (Scriptable — never fights Roblox CameraController!)
+local function updateDriveCam(dt)
+	dt = math.min(dt, 0.05)
+	local ch = player.Character
+	local hum = ch and ch:FindFirstChildOfClass("Humanoid")
+	local seatNow = hum and hum.SeatPart
+	if seatNow and seatNow:IsA("VehicleSeat") and not firstPerson then
+		local carNow = seatNow.Parent
+		local chNow = carNow and carNow:FindFirstChild("Chassis")
+		if chNow then
+			local isBus = (carNow.Name == "Onibus_Osasco")
+			local focusOffY = isBus and 6.0 or 3.0
+			local targetFocus = chNow.Position + Vector3.new(0, focusOffY, 0)
+			if not driveCamActive or not driveCamFocus then
+				driveCamActive = true
+				camera.CameraType = Enum.CameraType.Scriptable
+				local fwd = chNow.CFrame.LookVector
+				driveCamYaw = math.atan2(-fwd.X, -fwd.Z)
+				driveCamPitch = 0.22
+				driveCamDist = isBus and 44 or 24
+				driveCamFocus = targetFocus
+			else
+				local fAlpha = 1 - math.exp(-dt * 16)
+				driveCamFocus = driveCamFocus:Lerp(targetFocus, fAlpha)
+			end
+			local spdNow = chNow:GetAttribute("SpeedKmh") or 0
+			if spdNow > 6 and (tick() - lastManualLook) > 1.2 then
+				local fwd = chNow.CFrame.LookVector
+				local flat = Vector3.new(fwd.X, 0, fwd.Z)
+				if flat.Magnitude > 0.1 then
+					local targetYaw = math.atan2(-flat.X, -flat.Z)
+					local diff = ((targetYaw - driveCamYaw + math.pi) % (math.pi * 2)) - math.pi
+					driveCamYaw += diff * (1 - math.exp(-dt * 3.5))
+					driveCamPitch += (0.22 - driveCamPitch) * (1 - math.exp(-dt * 2.0))
+				end
+			end
+			local horiz = math.cos(driveCamPitch) * driveCamDist
+			local vert = math.sin(driveCamPitch) * driveCamDist
+			local desiredPos = driveCamFocus + Vector3.new(math.sin(driveCamYaw) * horiz, vert, math.cos(driveCamYaw) * horiz)
+			-- Wall-clipping guard raycast (collide-only)
+			local ow = workspace:FindFirstChild("OsascoWorld")
+			local excl = {carNow, ch}
+			if ow then
+				if ow:FindFirstChild("Traffic") then table.insert(excl, ow.Traffic) end
+				if ow:FindFirstChild("NPCs") then table.insert(excl, ow.NPCs) end
+			end
+			local rcP = RaycastParams.new()
+			rcP.FilterType = Enum.RaycastFilterType.Exclude
+			rcP.RespectCanCollide = true
+			rcP.FilterDescendantsInstances = excl
+			local deltaVec = desiredPos - driveCamFocus
+			local hit = workspace:Raycast(driveCamFocus, deltaVec, rcP)
+			local finalPos = desiredPos
+			if hit then
+				local safeDist = math.max(5.0, (hit.Position - driveCamFocus).Magnitude - 1.5)
+				finalPos = driveCamFocus + deltaVec.Unit * safeDist
+			end
+			camera.CFrame = CFrame.lookAt(finalPos, driveCamFocus)
+			return
+		end
+	end
+	if driveCamActive then
+		driveCamActive = false
+		driveCamFocus = nil
+		camera.CameraType = Enum.CameraType.Custom
+		if hum then camera.CameraSubject = hum end
+	end
+end
+RunService:UnbindFromRenderStep("OsascoDriveCam")
+RunService:BindToRenderStep("OsascoDriveCam", Enum.RenderPriority.Camera.Value + 1, updateDriveCam)
+
 -- Main Client Loop (Pixel-Exact Rotating 2048px Minimap + A* GPS + Full Map + Speedometer)
 local uiAccum = 0
 RunService.RenderStepped:Connect(function(dt)
@@ -1110,26 +1200,10 @@ RunService.RenderStepped:Connect(function(dt)
 	local hum = ch and ch:FindFirstChildOfClass("Humanoid")
 	if not hrp or not hum then return end
 
+	-- Smooth 60fps FOV damping (no choppy 5Hz jumps!)
+	camera.FieldOfView += (targetFovNow - camera.FieldOfView) * (1 - math.exp(-math.min(dt, 0.05) * 6))
+
 	local px, pz = hrp.Position.X, hrp.Position.Z
-	local seatNow = hum.SeatPart
-	if seatNow and seatNow:IsA("VehicleSeat") and not firstPerson then
-		local carNow = seatNow.Parent
-		local chNow = carNow and carNow:FindFirstChild("Chassis")
-		local spdNow = chNow and (chNow:GetAttribute("SpeedKmh") or 0) or 0
-		if spdNow > 8 and (tick() - lastManualLook) > 1.4 then
-			local cPos = camera.CFrame.Position
-			local carPos = chNow.Position
-			local carLook = chNow.CFrame.LookVector
-			local flatCarLook = Vector3.new(carLook.X, 0, carLook.Z)
-			if flatCarLook.Magnitude > 0.1 then
-				flatCarLook = flatCarLook.Unit
-				local camDist = math.clamp((cPos - carPos).Magnitude, 18, 34)
-				local desiredPos = carPos - flatCarLook * camDist + Vector3.new(0, math.clamp(cPos.Y - carPos.Y, 7, 13), 0)
-				local newPos = cPos:Lerp(desiredPos, math.min(1, dt * 3.8))
-				camera.CFrame = CFrame.lookAt(newPos, carPos + flatCarLook * 6 + Vector3.new(0, 2.2, 0))
-			end
-		end
-	end
 	local look = camera.CFrame.LookVector
 	local camYaw = math.atan2(-look.X, -look.Z)
 	local cosY, sinY = math.cos(camYaw), math.sin(camYaw)
@@ -1270,13 +1344,12 @@ RunService.RenderStepped:Connect(function(dt)
 			end
 			spdBarFill.Size = UDim2.new(math.clamp(kmh / maxKmh, 0, 1), 0, 1, 0)
 			vehNameLbl.Text = car and (car:GetAttribute("DisplayName") or car.Name) or "Veículo"
-			local targetFov = 70 + math.clamp(kmh / 180, 0, 1) * 14
-			camera.FieldOfView += (targetFov - camera.FieldOfView) * 0.25
+			targetFovNow = 70 + math.clamp(kmh / 120, 0, 1) * 10
 		else
 			speedCard.Visible = false
 			if engineSound then engineSound.Volume = 0 end
 			if driftSound then driftSound.Volume = 0 end
-			camera.FieldOfView += (70 - camera.FieldOfView) * 0.25
+			targetFovNow = 70
 		end
 
 		-- Landmark discovery
